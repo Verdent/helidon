@@ -24,6 +24,7 @@ import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Objects;
+import java.util.UUID;
 
 import io.helidon.common.buffers.BufferData;
 import io.helidon.common.buffers.Bytes;
@@ -319,6 +320,30 @@ class JsonParserArray extends JsonTextParser {
             }
         }
         throw createException("End of the string expected. Incomplete JSON");
+    }
+
+    @Override
+    public UUID readUuid() {
+        if (currentByte() != '"') {
+            String value = readString();
+            if (value == null) {
+                throw createException("UUID cannot be null");
+            }
+            return UUID.fromString(value);
+        }
+        int stringStart = currentIndex + 1;
+        try {
+            skipString();
+        } catch (JsonException e) {
+            currentIndex = stringStart - 1;
+            return UUID.fromString(readString());
+        }
+        UUID result = Parsers.tryParseUuid(buffer, stringStart, currentIndex);
+        if (result != null) {
+            return result;
+        }
+        currentIndex = stringStart - 1;
+        return UUID.fromString(readString());
     }
 
     @Override

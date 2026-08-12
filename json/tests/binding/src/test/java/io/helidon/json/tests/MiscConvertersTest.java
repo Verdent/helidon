@@ -83,6 +83,14 @@ public class MiscConvertersTest {
 
     @ParameterizedTest
     @EnumSource(BindingMethod.class)
+    public void testUuidFallbackForm(BindingMethod bindingMethod) {
+        UUID deserialized = bindingMethod.deserialize(jsonBinding, "\"1-1-1-1-1\"", UUID.class);
+
+        assertThat(deserialized, is(UUID.fromString("1-1-1-1-1")));
+    }
+
+    @ParameterizedTest
+    @EnumSource(BindingMethod.class)
     public void testBigIntegerConverterParameterized(BindingMethod bindingMethod) {
         BigInteger original = new BigInteger("123456789012345678901234567890");
         String json = bindingMethod.serialize(jsonBinding, original);

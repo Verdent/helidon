@@ -21,6 +21,7 @@ import java.math.BigInteger;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Objects;
+import java.util.UUID;
 
 import io.helidon.common.Api;
 
@@ -142,6 +143,11 @@ public final class ObjectStartParser extends JsonParserBase {
     @Override
     public int readString(JsonStringMatcher matcher) {
         return parser.readString(matcher);
+    }
+
+    @Override
+    public UUID readUuid() {
+        return parser.readUuid();
     }
 
     @Override

@@ -22,6 +22,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
+import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -33,6 +34,92 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class TypedStringValueTest {
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "00000000-0000-0000-0000-000000000000",
+            "ffffffff-ffff-ffff-ffff-ffffffffffff",
+            "550e8400-e29b-41d4-a716-446655440000",
+            "550E8400-E29B-41D4-A716-446655440000"
+    })
+    void testUuidFastForms(String value) {
+        JsonParser parser = JsonParser.create('"' + value + "\",0");
+
+        assertThat(parser.readUuid(), is(UUID.fromString(value)));
+        assertThat(parser.nextToken(), is((byte) ','));
+        assertThat(parser.nextToken(), is((byte) '0'));
+    }
+
+    @ParameterizedTest
+    @EnumSource(ParserMethod.class)
+    void testUuidAcrossParserImplementations(ParserMethod parserMethod) {
+        String value = "550e8400-e29b-41d4-a716-446655440000";
+        JsonParser parser = parserMethod.createParser('"' + value + '"', 6);
+
+        assertThat(parser.readUuid(), is(UUID.fromString(value)));
+        assertThat(parser.hasNext(), is(false));
+    }
+
+    @Test
+    void testUuidRespectsLogicalSlice() {
+        String value = "550e8400-e29b-41d4-a716-446655440000";
+        byte[] json = ('x' + ('"' + value + '"') + 'x').getBytes(StandardCharsets.UTF_8);
+        JsonParser parser = JsonParser.create(json, 1, value.length() + 2);
+
+        assertThat(parser.readUuid(), is(UUID.fromString(value)));
+        assertThat(parser.hasNext(), is(false));
+
+        JsonParser incompleteParser = JsonParser.create(json, 1, value.length() + 1);
+        assertThrows(JsonException.class, incompleteParser::readUuid);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "1-1-1-1-1",
+            "+1-+1-+1-+1-+1",
+            "\\u003550e8400-e29b-41d4-a716-446655440000"
+    })
+    void testUuidValidFallbackForms(String jsonValue) {
+        JsonParser parser = JsonParser.create('"' + jsonValue + '"');
+        String decoded = JsonParser.create('"' + jsonValue + '"').readString();
+
+        assertThat(parser.readUuid(), is(UUID.fromString(decoded)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "550e8400-e29b-41d4-a716-44665544000g",
+            "550e8400_e29b-41d4-a716-446655440000",
+            "550e8400-e29b-41d4-a716-4466554400000"
+    })
+    void testUuidInvalidFormsRetainJdkException(String value) {
+        JsonParser parser = JsonParser.create('"' + value + '"');
+
+        assertThrows(IllegalArgumentException.class, parser::readUuid);
+    }
+
+    @Test
+    void testUuidMalformedJsonRetainsJsonException() {
+        JsonParser parser = JsonParser.create(new byte[] {'"', '0', 0x1f, '"'});
+
+        assertThrows(JsonException.class, parser::readUuid);
+    }
+
+    @Test
+    void testUuidUnterminatedStringRetainsDiagnostic() {
+        String json = "\"550e8400-e29b-41d4-a716-446655440000";
+        JsonException expected = assertThrows(JsonException.class, JsonParser.create(json)::readString);
+        JsonException actual = assertThrows(JsonException.class, JsonParser.create(json)::readUuid);
+
+        assertThat(actual.getMessage(), is(expected.getMessage()));
+    }
+
+    @Test
+    void testUuidNullIsRejectedAsJsonException() {
+        JsonParser parser = JsonParser.create("null");
+
+        assertThrows(JsonException.class, parser::readUuid);
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {
@@ -117,6 +204,11 @@ class TypedStringValueTest {
 
     @Test
     void testObjectStartParserForwardsTypedReads() {
+        UUID uuid = UUID.fromString("550e8400-e29b-41d4-a716-446655440000");
+        JsonParser uuidParser = ObjectStartParser.create(typedReadProbe("readUuid", uuid));
+        assertThat(uuidParser.nextToken(), is((byte) '"'));
+        assertThat(uuidParser.readUuid(), is(uuid));
+
         LocalDate localDate = LocalDate.of(2000, 2, 29);
         JsonParser localDateParser = ObjectStartParser.create(typedReadProbe("readLocalDate", localDate));
         assertThat(localDateParser.nextToken(), is((byte) '"'));

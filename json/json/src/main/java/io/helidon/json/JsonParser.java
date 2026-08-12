@@ -24,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Objects;
+import java.util.UUID;
 
 import io.helidon.common.Api;
 
@@ -400,6 +401,21 @@ public interface JsonParser {
     default boolean tryNextProperty(JsonKey key) {
         Objects.requireNonNull(key);
         return false;
+    }
+
+    /**
+     * Reads a UUID from a JSON string value.
+     *
+     * @return the UUID value
+     * @throws JsonException if the next token is not a string or parsing the JSON string fails
+     * @throws IllegalArgumentException if the string is not a valid UUID
+     */
+    default UUID readUuid() {
+        String value = readString();
+        if (value == null) {
+            throw createException("UUID cannot be null");
+        }
+        return UUID.fromString(value);
     }
 
     /**

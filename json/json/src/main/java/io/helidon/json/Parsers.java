@@ -25,6 +25,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Arrays;
+import java.util.UUID;
 
 import io.helidon.common.Api;
 
@@ -133,6 +134,38 @@ public final class Parsers {
 
     static boolean isControlCharacter(byte b) {
         return b >= 0 && b < 0x20;
+    }
+
+    static UUID tryParseUuid(byte[] buffer, int start, int end) {
+        if (end - start != 36
+                || buffer[start + 8] != '-'
+                || buffer[start + 13] != '-'
+                || buffer[start + 18] != '-'
+                || buffer[start + 23] != '-') {
+            return null;
+        }
+
+        int block0 = parseFourHexDigits(buffer, start);
+        int block1 = parseFourHexDigits(buffer, start + 4);
+        int block2 = parseFourHexDigits(buffer, start + 9);
+        int block3 = parseFourHexDigits(buffer, start + 14);
+        int block4 = parseFourHexDigits(buffer, start + 19);
+        int block5 = parseFourHexDigits(buffer, start + 24);
+        int block6 = parseFourHexDigits(buffer, start + 28);
+        int block7 = parseFourHexDigits(buffer, start + 32);
+        if ((block0 | block1 | block2 | block3 | block4 | block5 | block6 | block7) < 0) {
+            return null;
+        }
+
+        long mostSignificant = (long) block0 << 48
+                | (long) block1 << 32
+                | (long) block2 << 16
+                | block3;
+        long leastSignificant = (long) block4 << 48
+                | (long) block5 << 32
+                | (long) block6 << 16
+                | block7;
+        return new UUID(mostSignificant, leastSignificant);
     }
 
     static LocalDate tryParseLocalDate(byte[] buffer, int start, int end) {
@@ -270,6 +303,17 @@ public final class Parsers {
             return -1;
         }
         return first * 100 + second;
+    }
+
+    private static int parseFourHexDigits(byte[] buffer, int index) {
+        int digit0 = HEX_DIGITS[buffer[index] & 0xFF];
+        int digit1 = HEX_DIGITS[buffer[index + 1] & 0xFF];
+        int digit2 = HEX_DIGITS[buffer[index + 2] & 0xFF];
+        int digit3 = HEX_DIGITS[buffer[index + 3] & 0xFF];
+        if ((digit0 | digit1 | digit2 | digit3) < 0) {
+            return -1;
+        }
+        return digit0 << 12 | digit1 << 8 | digit2 << 4 | digit3;
     }
 
     private static int parseTwoDigits(byte[] buffer, int index) {

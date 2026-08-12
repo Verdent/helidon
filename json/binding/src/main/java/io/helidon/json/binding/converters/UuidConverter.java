@@ -54,9 +54,8 @@ class UuidConverter implements JsonConverter<UUID> {
 
     @Override
     public UUID deserialize(JsonParser parser) {
-        String value = parser.readString();
         try {
-            return UUID.fromString(value);
+            return parser.readUuid();
         } catch (IllegalArgumentException e) {
             throw parser.createException("Invalid UUID value", e);
         }

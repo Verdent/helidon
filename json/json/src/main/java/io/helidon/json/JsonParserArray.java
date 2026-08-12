@@ -751,6 +751,10 @@ class JsonParserArray extends JsonTextParser {
 
     @Override
     public BigDecimal readBigDecimal() {
+        BigDecimal compactValue = tryReadCompactBigDecimal();
+        if (compactValue != null) {
+            return compactValue;
+        }
         boolean inString = false;
         if (buffer[currentIndex] == '"') {
             ensure(1);
@@ -784,6 +788,55 @@ class JsonParserArray extends JsonTextParser {
         } catch (NumberFormatException ex) {
             throw createException("Invalid number", ex);
         }
+    }
+
+    private BigDecimal tryReadCompactBigDecimal() {
+        int index = currentIndex;
+        boolean negative = buffer[index] == '-';
+        if (negative && ++index == bufferLength) {
+            return null;
+        }
+        byte b = buffer[index];
+        if (b < '0' || b > '9') {
+            return null;
+        }
+
+        long limit = negative ? Long.MIN_VALUE : -Long.MAX_VALUE;
+        long multiplyLimit = limit / 10;
+        long unscaledValue = 0;
+        int scale = 0;
+        boolean fraction = false;
+        while (index < bufferLength) {
+            b = buffer[index];
+            if (b >= '0' && b <= '9') {
+                int digit = b - '0';
+                if (unscaledValue < multiplyLimit) {
+                    return null;
+                }
+                unscaledValue *= 10;
+                if (unscaledValue < limit + digit) {
+                    return null;
+                }
+                unscaledValue -= digit;
+                if (fraction) {
+                    scale++;
+                }
+                index++;
+            } else if (b == '.' && !fraction) {
+                fraction = true;
+                index++;
+                if (index == bufferLength || buffer[index] < '0' || buffer[index] > '9') {
+                    return null;
+                }
+            } else {
+                if (b < 0 || VALID_NUMBER_PARTS[b]) {
+                    return null;
+                }
+                break;
+            }
+        }
+        currentIndex = index - 1;
+        return BigDecimal.valueOf(negative ? unscaledValue : -unscaledValue, scale);
     }
 
     @Override

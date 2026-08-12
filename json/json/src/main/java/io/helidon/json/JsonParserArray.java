@@ -31,7 +31,7 @@ import io.helidon.common.buffers.Bytes;
 
 class JsonParserArray extends JsonTextParser {
 
-    private static final int FAST_ASCII_STRING_LIMIT = 64;
+    private static final int FAST_ASCII_STRING_LIMIT = 128;
 
     static final int FNV_OFFSET_BASIS = 0x811c9dc5;
     static final int FNV_PRIME = 0x01000193;

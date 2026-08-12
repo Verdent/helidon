@@ -253,6 +253,17 @@ class JsonParserArray extends JsonTextParser {
         } else if (currentByte() != '"') {
             throw createException("Expected start of string", currentByte());
         }
+        int stringStart = currentIndex + 1;
+        int fastScanEnd = Math.min(bufferLength, stringStart + FAST_ASCII_STRING_LIMIT + 1);
+        for (int i = stringStart; i < fastScanEnd; i++) {
+            byte b = buffer[i];
+            if (b == '"') {
+                currentIndex = i;
+                return new String(buffer, stringStart, i - stringStart, StandardCharsets.ISO_8859_1);
+            } else if (b == '\\' || b < 0x20) {
+                break;
+            }
+        }
         ensureStringBuffer();
         expectLowSurrogate(false);
         int index = ++currentIndex;

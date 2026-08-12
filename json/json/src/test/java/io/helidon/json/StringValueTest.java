@@ -16,6 +16,8 @@
 
 package io.helidon.json;
 
+import java.nio.charset.StandardCharsets;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -81,6 +83,62 @@ class StringValueTest {
 
         assertThat(result, is("  hello   world  "));
         assertThat(parser.hasNext(), is(false));
+    }
+
+    @Test
+    public void testAsciiFastPathBoundaries() {
+        for (int length : new int[] {0, 1, 15, 16, 63, 64, 65, 256}) {
+            String expected = "a".repeat(length);
+            JsonParser parser = JsonParser.create(('"' + expected + '"').getBytes(StandardCharsets.UTF_8));
+
+            assertThat("Unexpected value for length " + length, parser.readString(), is(expected));
+            assertThat("Unexpected parser state for length " + length, parser.hasNext(), is(false));
+        }
+    }
+
+    @Test
+    public void testAsciiFastPathFallsBackAtBoundaries() {
+        for (int prefixLength : new int[] {0, 63, 64}) {
+            String prefix = "a".repeat(prefixLength);
+
+            JsonParser escapedParser = JsonParser.create(('"' + prefix + "\\nend\"").getBytes(StandardCharsets.UTF_8));
+            assertThat(escapedParser.readString(), is(prefix + "\nend"));
+
+            JsonParser utf8Parser = JsonParser.create(('"' + prefix + "©end\"").getBytes(StandardCharsets.UTF_8));
+            assertThat(utf8Parser.readString(), is(prefix + "©end"));
+        }
+    }
+
+    @Test
+    public void testAsciiFastPathRespectsLogicalSlice() {
+        String expected = "a".repeat(64);
+        byte[] validJson = ('x' + ('"' + expected + '"') + 'x').getBytes(StandardCharsets.UTF_8);
+        JsonParser parser = JsonParser.create(validJson, 1, expected.length() + 2);
+
+        assertThat(parser.readString(), is(expected));
+        assertThat(parser.hasNext(), is(false));
+
+        byte[] quoteOutsideSlice = ('x' + ('"' + expected + '"')).getBytes(StandardCharsets.UTF_8);
+        JsonParser incompleteParser = JsonParser.create(quoteOutsideSlice, 1, expected.length() + 1);
+        assertThrows(JsonException.class, incompleteParser::readString);
+    }
+
+    @Test
+    public void testAsciiFastPathReturnsDefensiveCopy() {
+        byte[] json = "\"unchanged\"".getBytes(StandardCharsets.UTF_8);
+        JsonParser parser = JsonParser.create(json);
+        String result = parser.readString();
+
+        json[1] = 'X';
+        assertThat(result, is("unchanged"));
+    }
+
+    @Test
+    public void testAsciiFastPathPreservesControlCharacterValidation() {
+        byte[] json = new byte[] {'"', 'a', 0x1f, 'b', '"'};
+        JsonParser parser = JsonParser.create(json);
+
+        assertThrows(JsonException.class, parser::readString);
     }
 
     @ParameterizedTest

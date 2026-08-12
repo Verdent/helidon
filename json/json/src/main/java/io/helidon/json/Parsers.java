@@ -21,6 +21,7 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.time.DateTimeException;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Arrays;
@@ -132,6 +133,27 @@ public final class Parsers {
 
     static boolean isControlCharacter(byte b) {
         return b >= 0 && b < 0x20;
+    }
+
+    static LocalDate tryParseLocalDate(byte[] buffer, int start, int end) {
+        if (end - start != 10
+                || buffer[start + 4] != '-'
+                || buffer[start + 7] != '-') {
+            return null;
+        }
+
+        int year = parseFourDigits(buffer, start);
+        int month = parseTwoDigits(buffer, start + 5);
+        int day = parseTwoDigits(buffer, start + 8);
+        if (year < 0 || month < 0 || day < 0) {
+            return null;
+        }
+
+        try {
+            return LocalDate.of(year, month, day);
+        } catch (DateTimeException e) {
+            return null;
+        }
     }
 
     static OffsetDateTime tryParseOffsetDateTime(byte[] buffer, int start, int end) {

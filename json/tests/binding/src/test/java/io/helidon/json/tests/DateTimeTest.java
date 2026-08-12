@@ -140,6 +140,18 @@ public class DateTimeTest {
 
     @ParameterizedTest
     @EnumSource(BindingMethod.class)
+    public void testLocalDateVariants(BindingMethod bindingMethod) {
+        for (String value : List.of("2000-02-29",
+                                    "0000-01-01",
+                                    "9999-12-31",
+                                    "+10000-01-01")) {
+            LocalDate deserialized = bindingMethod.deserialize(jsonBinding, '"' + value + '"', LocalDate.class);
+            assertThat(deserialized, is(LocalDate.parse(value)));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(BindingMethod.class)
     public void testLocalTimeParameterized(BindingMethod bindingMethod) {
         LocalTime original = LocalTime.of(14, 30, 45);
         String json = bindingMethod.serialize(jsonBinding, original);

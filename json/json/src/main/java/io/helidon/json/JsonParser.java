@@ -21,6 +21,7 @@ import java.io.Reader;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Objects;
 
@@ -399,6 +400,21 @@ public interface JsonParser {
     default boolean tryNextProperty(JsonKey key) {
         Objects.requireNonNull(key);
         return false;
+    }
+
+    /**
+     * Reads an ISO-8601 local date from a JSON string value.
+     *
+     * @return the local date value
+     * @throws JsonException if the next token is not a string or parsing the JSON string fails
+     * @throws java.time.format.DateTimeParseException if the string is not a valid local date
+     */
+    default LocalDate readLocalDate() {
+        String value = readString();
+        if (value == null) {
+            throw createException("Local date cannot be null");
+        }
+        return LocalDate.parse(value);
     }
 
     /**

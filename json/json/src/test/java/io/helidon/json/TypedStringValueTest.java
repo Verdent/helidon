@@ -16,7 +16,9 @@
 
 package io.helidon.json;
 
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
@@ -31,6 +33,100 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class TypedStringValueTest {
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "2023-10-15",
+            "2000-02-29",
+            "0000-01-01",
+            "9999-12-31"
+    })
+    void testLocalDateFastForms(String value) {
+        JsonParser parser = JsonParser.create('"' + value + "\",0");
+
+        assertThat(parser.readLocalDate(), is(LocalDate.parse(value)));
+        assertThat(parser.nextToken(), is((byte) ','));
+        assertThat(parser.nextToken(), is((byte) '0'));
+    }
+
+    @ParameterizedTest
+    @EnumSource(ParserMethod.class)
+    void testLocalDateAcrossParserImplementations(ParserMethod parserMethod) {
+        String value = "2000-02-29";
+        JsonParser parser = parserMethod.createParser('"' + value + '"', 6);
+
+        assertThat(parser.readLocalDate(), is(LocalDate.parse(value)));
+        assertThat(parser.hasNext(), is(false));
+    }
+
+    @Test
+    void testLocalDateRespectsLogicalSlice() {
+        String value = "2000-02-29";
+        byte[] json = ('x' + ('"' + value + '"') + 'x').getBytes(StandardCharsets.UTF_8);
+        JsonParser parser = JsonParser.create(json, 1, value.length() + 2);
+
+        assertThat(parser.readLocalDate(), is(LocalDate.parse(value)));
+        assertThat(parser.hasNext(), is(false));
+
+        JsonParser incompleteParser = JsonParser.create(json, 1, value.length() + 1);
+        assertThrows(JsonException.class, incompleteParser::readLocalDate);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "+10000-01-01",
+            "-0001-01-01",
+            "\\u0032\\u0030\\u0032\\u0033-10-15"
+    })
+    void testLocalDateValidFallbackForms(String jsonValue) {
+        JsonParser parser = JsonParser.create('"' + jsonValue + '"');
+        String decoded = JsonParser.create('"' + jsonValue + '"').readString();
+
+        assertThat(parser.readLocalDate(), is(LocalDate.parse(decoded)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "1900-02-29",
+            "2023-00-01",
+            "2023-01-00",
+            "2023-13-01",
+            "2023-01-32"
+    })
+    void testLocalDateInvalidFormsRetainJdkException(String value) {
+        JsonParser parser = JsonParser.create('"' + value + '"');
+
+        assertThrows(DateTimeParseException.class, parser::readLocalDate);
+    }
+
+    @Test
+    void testLocalDateUnterminatedStringRetainsDiagnostic() {
+        String json = "\"2023-01-01";
+        JsonException expected = assertThrows(JsonException.class, JsonParser.create(json)::readString);
+        JsonException actual = assertThrows(JsonException.class, JsonParser.create(json)::readLocalDate);
+
+        assertThat(actual.getMessage(), is(expected.getMessage()));
+    }
+
+    @Test
+    void testLocalDateNullIsRejectedAsJsonException() {
+        JsonParser parser = JsonParser.create("null");
+
+        assertThrows(JsonException.class, parser::readLocalDate);
+    }
+
+    @Test
+    void testObjectStartParserForwardsTypedReads() {
+        LocalDate localDate = LocalDate.of(2000, 2, 29);
+        JsonParser localDateParser = ObjectStartParser.create(typedReadProbe("readLocalDate", localDate));
+        assertThat(localDateParser.nextToken(), is((byte) '"'));
+        assertThat(localDateParser.readLocalDate(), is(localDate));
+
+        OffsetDateTime offsetDateTime = OffsetDateTime.parse("2023-10-15T14:30:45Z");
+        JsonParser offsetDateTimeParser = ObjectStartParser.create(typedReadProbe("readOffsetDateTime", offsetDateTime));
+        assertThat(offsetDateTimeParser.nextToken(), is((byte) '"'));
+        assertThat(offsetDateTimeParser.readOffsetDateTime(), is(offsetDateTime));
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {
@@ -152,5 +248,19 @@ class TypedStringValueTest {
         JsonParser parser = JsonParser.create("null");
 
         assertThrows(JsonException.class, parser::readOffsetDateTime);
+    }
+
+    private static JsonParser typedReadProbe(String methodName, Object result) {
+        return (JsonParser) Proxy.newProxyInstance(JsonParser.class.getClassLoader(),
+                                                  new Class<?>[] {JsonParser.class},
+                                                  (proxy, method, args) -> {
+                                                      if (method.getName().equals(methodName)) {
+                                                          return result;
+                                                      }
+                                                      if (method.getName().equals("currentByte")) {
+                                                          return (byte) '"';
+                                                      }
+                                                      throw new AssertionError("Unexpected parser call: " + method.getName());
+                                                  });
     }
 }

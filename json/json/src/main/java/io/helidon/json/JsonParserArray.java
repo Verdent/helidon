@@ -19,6 +19,7 @@ package io.helidon.json;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.Base64;
@@ -318,6 +319,30 @@ class JsonParserArray extends JsonTextParser {
             }
         }
         throw createException("End of the string expected. Incomplete JSON");
+    }
+
+    @Override
+    public LocalDate readLocalDate() {
+        if (currentByte() != '"') {
+            String value = readString();
+            if (value == null) {
+                throw createException("Local date cannot be null");
+            }
+            return LocalDate.parse(value);
+        }
+        int stringStart = currentIndex + 1;
+        try {
+            skipString();
+        } catch (JsonException e) {
+            currentIndex = stringStart - 1;
+            return LocalDate.parse(readString());
+        }
+        LocalDate result = Parsers.tryParseLocalDate(buffer, stringStart, currentIndex);
+        if (result != null) {
+            return result;
+        }
+        currentIndex = stringStart - 1;
+        return LocalDate.parse(readString());
     }
 
     @Override

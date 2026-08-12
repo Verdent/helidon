@@ -51,9 +51,8 @@ class OffsetDateTimeConverter implements JsonConverter<OffsetDateTime> {
     @Override
     public OffsetDateTime deserialize(JsonParser parser) {
         if (parser.currentByte() == '"') {
-            String value = parser.readString();
             try {
-                return OffsetDateTime.parse(value);
+                return parser.readOffsetDateTime();
             } catch (DateTimeParseException e) {
                 throw parser.createException("Invalid OffsetDateTime value", e);
             }

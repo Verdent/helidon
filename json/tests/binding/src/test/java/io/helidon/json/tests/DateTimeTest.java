@@ -170,6 +170,18 @@ public class DateTimeTest {
 
     @ParameterizedTest
     @EnumSource(BindingMethod.class)
+    public void testOffsetDateTimeVariants(BindingMethod bindingMethod) {
+        for (String value : List.of("2023-10-15T14:30Z",
+                                    "2023-10-15T14:30:45.123456789Z",
+                                    "2023-10-15T14:30:45+02:30:15",
+                                    "+10000-01-01T00:00Z")) {
+            OffsetDateTime deserialized = bindingMethod.deserialize(jsonBinding, '"' + value + '"', OffsetDateTime.class);
+            assertThat(deserialized, is(OffsetDateTime.parse(value)));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(BindingMethod.class)
     public void testZonedDateTimeParameterized(BindingMethod bindingMethod) {
         ZonedDateTime original = ZonedDateTime.of(2023, 10, 15, 14, 30, 45, 0, ZoneOffset.ofHours(2));
         String json = bindingMethod.serialize(jsonBinding, original);

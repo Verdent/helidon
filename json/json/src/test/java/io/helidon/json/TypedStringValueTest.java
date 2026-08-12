@@ -1,0 +1,156 @@
+/*
+ * Copyright (c) 2026 Oracle and/or its affiliates.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package io.helidon.json;
+
+import java.nio.charset.StandardCharsets;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import static org.hamcrest.CoreMatchers.is;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+class TypedStringValueTest {
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "2023-10-15T14:30Z",
+            "2023-10-15T14:30:45Z",
+            "2023-10-15T14:30:45.1Z",
+            "2023-10-15T14:30:45.123456789Z",
+            "2023-10-15T14:30:45+02:30",
+            "2023-10-15T14:30:45-02:30",
+            "2023-10-15T14:30:45+02:30:15",
+            "2000-02-29T00:00:00-18:00",
+            "0000-01-01T00:00:00+18:00"
+    })
+    void testOffsetDateTimeFastForms(String value) {
+        JsonParser parser = JsonParser.create('"' + value + "\",0");
+
+        assertThat(parser.readOffsetDateTime(), is(OffsetDateTime.parse(value)));
+        assertThat(parser.nextToken(), is((byte) ','));
+        assertThat(parser.nextToken(), is((byte) '0'));
+    }
+
+    @Test
+    void testOffsetDateTimeOwnOutputMatrix() {
+        for (int nano : new int[] {0, 1, 1_000, 1_000_000, 100_000_000, 999_999_999}) {
+            for (ZoneOffset offset : new ZoneOffset[] {
+                    ZoneOffset.UTC,
+                    ZoneOffset.ofHoursMinutesSeconds(2, 30, 15),
+                    ZoneOffset.ofHours(-18)}) {
+                OffsetDateTime expected = OffsetDateTime.of(2000, 2, 29, 23, 59, 58, nano, offset);
+                JsonParser parser = JsonParser.create('"' + expected.toString() + '"');
+
+                assertThat(parser.readOffsetDateTime(), is(expected));
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(ParserMethod.class)
+    void testOffsetDateTimeAcrossParserImplementations(ParserMethod parserMethod) {
+        String value = "2023-10-15T14:30:45.123456789+02:30:15";
+        JsonParser parser = parserMethod.createParser('"' + value + '"', 6);
+
+        assertThat(parser.readOffsetDateTime(), is(OffsetDateTime.parse(value)));
+        assertThat(parser.hasNext(), is(false));
+    }
+
+    @Test
+    void testOffsetDateTimeRespectsLogicalSlice() {
+        String value = "2023-10-15T14:30:45.123456789Z";
+        byte[] json = ('x' + ('"' + value + '"') + 'x').getBytes(StandardCharsets.UTF_8);
+        JsonParser parser = JsonParser.create(json, 1, value.length() + 2);
+
+        assertThat(parser.readOffsetDateTime(), is(OffsetDateTime.parse(value)));
+        assertThat(parser.hasNext(), is(false));
+
+        JsonParser incompleteParser = JsonParser.create(json, 1, value.length() + 1);
+        assertThrows(JsonException.class, incompleteParser::readOffsetDateTime);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "+10000-01-01T00:00Z",
+            "-0001-01-01T00:00Z",
+            "2023-10-15T14:30:45+01",
+            "2023-01-01T00:00:00.Z",
+            "\\u0032\\u0030\\u0032\\u0033-10-15T14:30:45Z"
+    })
+    void testOffsetDateTimeValidFallbackForms(String jsonValue) {
+        JsonParser parser = JsonParser.create('"' + jsonValue + '"');
+        String decoded = JsonParser.create('"' + jsonValue + '"').readString();
+
+        assertThat(parser.readOffsetDateTime(), is(OffsetDateTime.parse(decoded)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "1900-02-29T00:00:00Z",
+            "2023-00-01T00:00:00Z",
+            "2023-01-00T00:00:00Z",
+            "2023-01-01T24:00:00Z",
+            "2023-01-01T00:60:00Z",
+            "2023-01-01T00:00:60Z",
+            "2023-01-01T00:00:00.1234567890Z",
+            "2023-01-01T00:00:00+18:01",
+            "2023-01-01T00:00:00+00:60",
+            "2023-01-01T00:00:00+00:00:60"
+    })
+    void testOffsetDateTimeInvalidFormsRetainJdkException(String value) {
+        JsonParser parser = JsonParser.create('"' + value + '"');
+
+        assertThrows(DateTimeParseException.class, parser::readOffsetDateTime);
+    }
+
+    @Test
+    void testOffsetDateTimeEscapedInvalidValueRetainsJdkException() {
+        JsonParser parser = JsonParser.create("\"2023-01-01T00:00:00\\u0058\"");
+
+        assertThrows(DateTimeParseException.class, parser::readOffsetDateTime);
+    }
+
+    @Test
+    void testOffsetDateTimeMalformedJsonRetainsJsonException() {
+        JsonParser parser = JsonParser.create(new byte[] {'"', '2', '0', '2', '3', 0x1f, '"'});
+
+        assertThrows(JsonException.class, parser::readOffsetDateTime);
+    }
+
+    @Test
+    void testOffsetDateTimeUnterminatedStringRetainsDiagnostic() {
+        String json = "\"2023-01-01T00:00";
+        JsonException expected = assertThrows(JsonException.class, JsonParser.create(json)::readString);
+        JsonException actual = assertThrows(JsonException.class, JsonParser.create(json)::readOffsetDateTime);
+
+        assertThat(actual.getMessage(), is(expected.getMessage()));
+    }
+
+    @Test
+    void testOffsetDateTimeNullIsRejectedAsJsonException() {
+        JsonParser parser = JsonParser.create("null");
+
+        assertThrows(JsonException.class, parser::readOffsetDateTime);
+    }
+}

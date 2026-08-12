@@ -21,6 +21,7 @@ import java.io.Reader;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
+import java.time.OffsetDateTime;
 import java.util.Objects;
 
 import io.helidon.common.Api;
@@ -398,6 +399,21 @@ public interface JsonParser {
     default boolean tryNextProperty(JsonKey key) {
         Objects.requireNonNull(key);
         return false;
+    }
+
+    /**
+     * Reads an ISO-8601 offset date-time from a JSON string value.
+     *
+     * @return the offset date-time value
+     * @throws JsonException if the next token is not a string or parsing the JSON string fails
+     * @throws java.time.format.DateTimeParseException if the string is not a valid offset date-time
+     */
+    default OffsetDateTime readOffsetDateTime() {
+        String value = readString();
+        if (value == null) {
+            throw createException("Offset date-time cannot be null");
+        }
+        return OffsetDateTime.parse(value);
     }
 
     /**

@@ -20,6 +20,9 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.time.DateTimeException;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 
 import io.helidon.common.Api;
@@ -129,6 +132,136 @@ public final class Parsers {
 
     static boolean isControlCharacter(byte b) {
         return b >= 0 && b < 0x20;
+    }
+
+    static OffsetDateTime tryParseOffsetDateTime(byte[] buffer, int start, int end) {
+        if (end - start < 17
+                || buffer[start + 4] != '-'
+                || buffer[start + 7] != '-'
+                || buffer[start + 10] != 'T'
+                || buffer[start + 13] != ':') {
+            return null;
+        }
+
+        int year = parseFourDigits(buffer, start);
+        int month = parseTwoDigits(buffer, start + 5);
+        int day = parseTwoDigits(buffer, start + 8);
+        int hour = parseTwoDigits(buffer, start + 11);
+        int minute = parseTwoDigits(buffer, start + 14);
+        if (year < 0 || month < 0 || day < 0 || hour < 0 || minute < 0) {
+            return null;
+        }
+
+        int index = start + 16;
+        int second = 0;
+        int nano = 0;
+        if (index < end && buffer[index] == ':') {
+            if (index + 3 > end) {
+                return null;
+            }
+            second = parseTwoDigits(buffer, index + 1);
+            if (second < 0) {
+                return null;
+            }
+            index += 3;
+            if (index < end && buffer[index] == '.') {
+                index++;
+                int fractionDigits = 0;
+                while (index < end && fractionDigits < 9) {
+                    int digit = decimalDigit(buffer[index]);
+                    if (digit < 0) {
+                        break;
+                    }
+                    nano = nano * 10 + digit;
+                    fractionDigits++;
+                    index++;
+                }
+                if (fractionDigits == 0 || (index < end && decimalDigit(buffer[index]) >= 0)) {
+                    return null;
+                }
+                for (; fractionDigits < 9; fractionDigits++) {
+                    nano *= 10;
+                }
+            }
+        }
+
+        if (index >= end) {
+            return null;
+        }
+        int offsetSeconds;
+        byte offsetStart = buffer[index++];
+        if (offsetStart == 'Z') {
+            if (index != end) {
+                return null;
+            }
+            offsetSeconds = 0;
+        } else if (offsetStart == '+' || offsetStart == '-') {
+            if (end - index < 5 || buffer[index + 2] != ':') {
+                return null;
+            }
+            int offsetHour = parseTwoDigits(buffer, index);
+            int offsetMinute = parseTwoDigits(buffer, index + 3);
+            if (offsetHour < 0 || offsetMinute < 0) {
+                return null;
+            }
+            index += 5;
+            int offsetSecond = 0;
+            if (index < end) {
+                if (end - index != 3 || buffer[index] != ':') {
+                    return null;
+                }
+                offsetSecond = parseTwoDigits(buffer, index + 1);
+                if (offsetSecond < 0) {
+                    return null;
+                }
+                index += 3;
+            }
+            if (index != end) {
+                return null;
+            }
+            if (offsetHour > 18
+                    || offsetMinute > 59
+                    || offsetSecond > 59
+                    || (offsetHour == 18 && (offsetMinute != 0 || offsetSecond != 0))) {
+                return null;
+            }
+            offsetSeconds = offsetHour * 3600 + offsetMinute * 60 + offsetSecond;
+            if (offsetStart == '-') {
+                offsetSeconds = -offsetSeconds;
+            }
+        } else {
+            return null;
+        }
+
+        try {
+            ZoneOffset offset = ZoneOffset.ofTotalSeconds(offsetSeconds);
+            return OffsetDateTime.of(year, month, day, hour, minute, second, nano, offset);
+        } catch (DateTimeException e) {
+            return null;
+        }
+    }
+
+    private static int parseFourDigits(byte[] buffer, int index) {
+        int first = parseTwoDigits(buffer, index);
+        int second = parseTwoDigits(buffer, index + 2);
+        if (first < 0 || second < 0) {
+            return -1;
+        }
+        return first * 100 + second;
+    }
+
+    private static int parseTwoDigits(byte[] buffer, int index) {
+        int first = decimalDigit(buffer[index]);
+        int second = decimalDigit(buffer[index + 1]);
+        if (first < 0 || second < 0) {
+            return -1;
+        }
+        return first * 10 + second;
+    }
+
+    private static int decimalDigit(byte value) {
+        int digit = value - '0';
+        return digit >= 0 && digit <= 9 ? digit : -1;
     }
 
     static int requireUtf8Continuation(byte b, JsonParser parser) {

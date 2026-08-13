@@ -87,12 +87,73 @@ class StringValueTest {
 
     @Test
     public void testAsciiFastPathBoundaries() {
-        for (int length : new int[] {0, 1, 15, 16, 63, 64, 65, 100, 127, 128, 129, 256}) {
+        for (int length : new int[] {0, 1, 7, 8, 9, 15, 16, 17, 23, 24, 25, 31, 32,
+                55, 56, 57, 63, 64, 65, 100, 127, 128, 129, 256, 10_000}) {
             String expected = "a".repeat(length);
             JsonParser parser = JsonParser.create(('"' + expected + '"').getBytes(StandardCharsets.UTF_8));
 
             assertThat("Unexpected value for length " + length, parser.readString(), is(expected));
             assertThat("Unexpected parser state for length " + length, parser.hasNext(), is(false));
+        }
+    }
+
+    @Test
+    public void testAsciiWordScannerStopsInEveryProbeAndLane() {
+        for (int offset = 0; offset < 56; offset++) {
+            String expected = "a".repeat(offset);
+            JsonParser parser = JsonParser.create("[\"" + expected + "\",1234567]");
+
+            assertThat("Unexpected opening token for offset " + offset, parser.nextToken(), is((byte) '"'));
+            assertThat("Unexpected value for offset " + offset, parser.readString(), is(expected));
+            assertThat("Unexpected separator for offset " + offset, parser.nextToken(), is((byte) ','));
+            assertThat("Unexpected trailing value for offset " + offset, parser.nextToken(), is((byte) '1'));
+        }
+    }
+
+    @Test
+    public void testAsciiWordScannerFallsBackInEveryProbe() {
+        for (int offset = 0; offset < 56; offset++) {
+            String prefix = "a".repeat(offset);
+
+            JsonParser escaped = JsonParser.create("[\"" + prefix + "\\nend\",1234567]");
+            assertThat(escaped.nextToken(), is((byte) '"'));
+            assertThat("Unexpected escaped value for offset " + offset,
+                       escaped.readString(),
+                       is(prefix + "\nend"));
+
+            JsonParser utf8 = JsonParser.create("[\"" + prefix + "©end\",1234567]");
+            assertThat(utf8.nextToken(), is((byte) '"'));
+            assertThat("Unexpected UTF-8 value for offset " + offset,
+                       utf8.readString(),
+                       is(prefix + "©end"));
+
+            byte[] controlJson = ("[\"" + prefix + "x\",1234567]").getBytes(StandardCharsets.UTF_8);
+            controlJson[offset + 2] = 0x1f;
+            JsonParser control = JsonParser.create(controlJson);
+            assertThat(control.nextToken(), is((byte) '"'));
+            assertThrows(JsonException.class, control::readString);
+        }
+    }
+
+    @Test
+    public void testAsciiWordScannerRejectsEveryControlByte() {
+        for (int controlByte = 0; controlByte < 0x20; controlByte++) {
+            byte[] json = "[\"aaaaaaaax\",1234567]".getBytes(StandardCharsets.UTF_8);
+            json[9] = (byte) controlByte;
+            JsonParser parser = JsonParser.create(json);
+
+            assertThat(parser.nextToken(), is((byte) '"'));
+            assertThrows(JsonException.class, parser::readString);
+        }
+    }
+
+    @Test
+    public void testAsciiWordScannerRespectsLogicalSliceAtProbeBoundaries() {
+        for (int length : new int[] {0, 7, 8, 15, 16, 23, 24, 31, 32, 47, 48, 55, 56}) {
+            byte[] json = ('x' + ('"' + "a".repeat(length) + '"')).getBytes(StandardCharsets.UTF_8);
+            JsonParser parser = JsonParser.create(json, 1, length + 1);
+
+            assertThrows(JsonException.class, parser::readString);
         }
     }
 

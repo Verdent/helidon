@@ -16,8 +16,11 @@
 
 package io.helidon.json;
 
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.time.DateTimeException;
 import java.time.LocalDate;
@@ -33,7 +36,13 @@ import io.helidon.common.buffers.Bytes;
 
 class JsonParserArray extends JsonTextParser {
 
-    private static final int FAST_ASCII_STRING_LIMIT = 128;
+    private static final VarHandle LONG_LE = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.LITTLE_ENDIAN);
+
+    private static final long BYTE_ONES = 0x0101010101010101L;
+    private static final long BYTE_TWOS = 0x0202020202020202L;
+    private static final long BYTE_HIGH_BITS = 0x8080808080808080L;
+    private static final long BACKSLASH_BYTES = 0x5c5c5c5c5c5c5c5cL;
+    private static final long QUOTE_CONTROL_LIMIT_BYTES = 0x2121212121212121L;
 
     static final int FNV_OFFSET_BASIS = 0x811c9dc5;
     static final int FNV_PRIME = 0x01000193;
@@ -252,6 +261,7 @@ class JsonParserArray extends JsonTextParser {
     }
 
     @Override
+    @SuppressWarnings("checkstyle:MethodLength") // explicit word probes keep the token reader behind one compilation boundary
     public String readString() {
         if (checkNull()) {
             return null;
@@ -259,16 +269,93 @@ class JsonParserArray extends JsonTextParser {
             throw createException("Expected start of string", currentByte());
         }
         int stringStart = currentIndex + 1;
-        int fastScanEnd = Math.min(bufferLength, stringStart + FAST_ASCII_STRING_LIMIT + 1);
-        for (int i = stringStart; i < fastScanEnd; i++) {
-            byte b = buffer[i];
-            if (b == '"') {
-                currentIndex = i;
-                return new String(buffer, stringStart, i - stringStart, StandardCharsets.ISO_8859_1);
-            } else if (b == '\\' || b < 0x20) {
-                break;
+        int offset = stringStart;
+        int wordEnd = bufferLength - Long.BYTES;
+        byte[] bytes = buffer;
+        if (offset <= wordEnd) {
+            long stopMask = stringStopMask((long) LONG_LE.get(bytes, offset));
+            if (stopMask != 0) {
+                return readStringWordStop(stringStart, offset, stopMask);
+            }
+            offset += Long.BYTES;
+            if (offset <= wordEnd) {
+                stopMask = stringStopMask((long) LONG_LE.get(bytes, offset));
+                if (stopMask != 0) {
+                    return readStringWordStop(stringStart, offset, stopMask);
+                }
+                offset += Long.BYTES;
+                if (offset <= wordEnd) {
+                    stopMask = stringStopMask((long) LONG_LE.get(bytes, offset));
+                    if (stopMask != 0) {
+                        return readStringWordStop(stringStart, offset, stopMask);
+                    }
+                    offset += Long.BYTES;
+                    if (offset <= wordEnd) {
+                        stopMask = stringStopMask((long) LONG_LE.get(bytes, offset));
+                        if (stopMask != 0) {
+                            return readStringWordStop(stringStart, offset, stopMask);
+                        }
+                        offset += Long.BYTES;
+                        if (offset <= wordEnd) {
+                            stopMask = stringStopMask((long) LONG_LE.get(bytes, offset));
+                            if (stopMask != 0) {
+                                return readStringWordStop(stringStart, offset, stopMask);
+                            }
+                            offset += Long.BYTES;
+                            if (offset <= wordEnd) {
+                                stopMask = stringStopMask((long) LONG_LE.get(bytes, offset));
+                                if (stopMask != 0) {
+                                    return readStringWordStop(stringStart, offset, stopMask);
+                                }
+                                offset += Long.BYTES;
+                                if (offset <= wordEnd) {
+                                    stopMask = stringStopMask((long) LONG_LE.get(bytes, offset));
+                                    if (stopMask != 0) {
+                                        return readStringWordStop(stringStart, offset, stopMask);
+                                    }
+                                    offset += Long.BYTES;
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
+        return readStringLongTail(bytes, stringStart, offset, wordEnd);
+    }
+
+    private String readStringWordStop(int stringStart, int offset, long stopMask) {
+        int stop = offset + (Long.numberOfTrailingZeros(stopMask) >>> 3);
+        if (buffer[stop] == '"') {
+            currentIndex = stop;
+            return new String(buffer, stringStart, stop - stringStart, StandardCharsets.ISO_8859_1);
+        }
+        return readStringDecoded();
+    }
+
+    private String readStringLongTail(byte[] bytes, int stringStart, int offset, int wordEnd) {
+        while (offset <= wordEnd) {
+            long stopMask = stringStopMask((long) LONG_LE.get(bytes, offset));
+            if (stopMask != 0) {
+                return readStringWordStop(stringStart, offset, stopMask);
+            }
+            offset += Long.BYTES;
+        }
+        while (offset < bufferLength) {
+            byte b = buffer[offset];
+            if (b == '"') {
+                currentIndex = offset;
+                return new String(buffer, stringStart, offset - stringStart, StandardCharsets.ISO_8859_1);
+            }
+            if (b == '\\' || b < 0x20) {
+                return readStringDecoded();
+            }
+            offset++;
+        }
+        return readStringDecoded();
+    }
+
+    private String readStringDecoded() {
         ensureStringBuffer();
         expectLowSurrogate(false);
         int index = ++currentIndex;
@@ -322,6 +409,12 @@ class JsonParserArray extends JsonTextParser {
             }
         }
         throw createException("End of the string expected. Incomplete JSON");
+    }
+
+    private static long stringStopMask(long word) {
+        long quoteOrControl = (word ^ BYTE_TWOS) - QUOTE_CONTROL_LIMIT_BYTES;
+        long backslash = (word ^ BACKSLASH_BYTES) - BYTE_ONES;
+        return (quoteOrControl | backslash | word) & BYTE_HIGH_BITS;
     }
 
     @Override

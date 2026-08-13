@@ -467,126 +467,155 @@ class JsonParserArray extends JsonTextParser {
 
     @Override
     public OffsetDateTime readOffsetDateTime() {
-        if (currentByte() != '"') {
-            String value = readString();
-            if (value == null) {
-                throw createException("Offset date-time cannot be null");
+        if (currentByte() == '"') {
+            OffsetDateTime result = tryReadOffsetDateTime(currentIndex + 1);
+            if (result != null) {
+                return result;
             }
-            return OffsetDateTime.parse(value);
         }
-        OffsetDateTime result = tryReadOffsetDateTime(currentIndex + 1);
-        if (result != null) {
-            return result;
-        }
-        return OffsetDateTime.parse(readString());
+        return readOffsetDateTimeFallback();
     }
 
     private OffsetDateTime tryReadOffsetDateTime(int start) {
+        byte[] bytes = buffer;
         if (bufferLength - start < 18
-                || buffer[start + 4] != '-'
-                || buffer[start + 7] != '-'
-                || buffer[start + 10] != 'T'
-                || buffer[start + 13] != ':') {
+                || bytes[start + 4] != '-'
+                || bytes[start + 7] != '-'
+                || bytes[start + 10] != 'T'
+                || bytes[start + 13] != ':') {
             return null;
         }
+        return tryReadOffsetDateTimeTail(start, start + 16);
+    }
 
-        int year = Parsers.parseFourDigits(buffer, start);
-        int month = Parsers.parseTwoDigits(buffer, start + 5);
-        int day = Parsers.parseTwoDigits(buffer, start + 8);
-        int hour = Parsers.parseTwoDigits(buffer, start + 11);
-        int minute = Parsers.parseTwoDigits(buffer, start + 14);
-        if (year < 0 || month < 0 || day < 0 || hour < 0 || minute < 0) {
-            return null;
-        }
-
-        int index = start + 16;
+    private OffsetDateTime tryReadOffsetDateTimeTail(int start, int index) {
+        byte[] bytes = buffer;
+        int length = bufferLength;
         int second = 0;
-        int nano = 0;
-        if (buffer[index] == ':') {
-            if (index + 3 >= bufferLength) {
+        if (bytes[index] == ':') {
+            if (index + 3 >= length) {
                 return null;
             }
-            second = Parsers.parseTwoDigits(buffer, index + 1);
+            second = Parsers.parseTwoDigits(bytes, index + 1);
             if (second < 0) {
                 return null;
             }
             index += 3;
-            if (buffer[index] == '.') {
-                index++;
-                int fractionDigits = 0;
-                while (index < bufferLength && fractionDigits < 9) {
-                    int digit = Parsers.decimalDigit(buffer[index]);
-                    if (digit < 0) {
-                        break;
-                    }
-                    nano = nano * 10 + digit;
-                    fractionDigits++;
-                    index++;
-                }
-                if (fractionDigits == 0
-                        || index == bufferLength
-                        || Parsers.decimalDigit(buffer[index]) >= 0) {
-                    return null;
-                }
-                for (; fractionDigits < 9; fractionDigits++) {
-                    nano *= 10;
-                }
+            if (bytes[index] == '.') {
+                return tryReadOffsetDateTimeFraction(start, index + 1, second);
             }
         }
 
-        if (index >= bufferLength) {
+        if (bytes[index] == 'Z') {
+            return tryCreateOffsetDateTime(start, index + 1, second, 0, ZoneOffset.UTC);
+        }
+        return tryReadOffsetDateTimeOffset(start, index, second, 0);
+    }
+
+    private OffsetDateTime tryReadOffsetDateTimeFraction(int start, int index, int second) {
+        byte[] bytes = buffer;
+        int length = bufferLength;
+        int nano = 0;
+        int fractionDigits = 0;
+        while (index < length && fractionDigits < 9) {
+            int digit = Parsers.decimalDigit(bytes[index]);
+            if (digit < 0) {
+                break;
+            }
+            nano = nano * 10 + digit;
+            fractionDigits++;
+            index++;
+        }
+        if (fractionDigits == 0
+                || index == length
+                || Parsers.decimalDigit(bytes[index]) >= 0) {
             return null;
         }
-        int offsetSeconds;
-        byte offsetStart = buffer[index++];
-        if (offsetStart == 'Z') {
-            offsetSeconds = 0;
-        } else if (offsetStart == '+' || offsetStart == '-') {
-            if (bufferLength - index < 6 || buffer[index + 2] != ':') {
-                return null;
-            }
-            int offsetHour = Parsers.parseTwoDigits(buffer, index);
-            int offsetMinute = Parsers.parseTwoDigits(buffer, index + 3);
-            if (offsetHour < 0 || offsetMinute < 0) {
-                return null;
-            }
-            index += 5;
-            int offsetSecond = 0;
-            if (buffer[index] == ':') {
-                if (bufferLength - index < 4) {
-                    return null;
-                }
-                offsetSecond = Parsers.parseTwoDigits(buffer, index + 1);
-                if (offsetSecond < 0) {
-                    return null;
-                }
-                index += 3;
-            }
-            if (offsetHour > 18
-                    || offsetMinute > 59
-                    || offsetSecond > 59
-                    || (offsetHour == 18 && (offsetMinute != 0 || offsetSecond != 0))) {
-                return null;
-            }
-            offsetSeconds = offsetHour * 3600 + offsetMinute * 60 + offsetSecond;
-            if (offsetStart == '-') {
-                offsetSeconds = -offsetSeconds;
-            }
-        } else {
-            return null;
+        for (; fractionDigits < 9; fractionDigits++) {
+            nano *= 10;
         }
 
-        if (index >= bufferLength || buffer[index] != '"') {
+        if (bytes[index] == 'Z') {
+            return tryCreateOffsetDateTime(start, index + 1, second, nano, ZoneOffset.UTC);
+        }
+        return tryReadOffsetDateTimeOffset(start, index, second, nano);
+    }
+
+    private OffsetDateTime tryReadOffsetDateTimeOffset(int start, int index, int second, int nano) {
+        byte[] bytes = buffer;
+        int length = bufferLength;
+        byte offsetStart = bytes[index++];
+        if ((offsetStart != '+' && offsetStart != '-')
+                || length - index < 6
+                || bytes[index + 2] != ':') {
+            return null;
+        }
+        int offsetHour = Parsers.parseTwoDigits(bytes, index);
+        int offsetMinute = Parsers.parseTwoDigits(bytes, index + 3);
+        if (offsetHour < 0 || offsetMinute < 0) {
+            return null;
+        }
+        index += 5;
+        int offsetSecond = 0;
+        if (bytes[index] == ':') {
+            if (length - index < 4) {
+                return null;
+            }
+            offsetSecond = Parsers.parseTwoDigits(bytes, index + 1);
+            if (offsetSecond < 0) {
+                return null;
+            }
+            index += 3;
+        }
+        if (offsetHour > 18
+                || offsetMinute > 59
+                || offsetSecond > 59
+                || (offsetHour == 18 && (offsetMinute != 0 || offsetSecond != 0))) {
+            return null;
+        }
+        int offsetSeconds = offsetHour * 3600 + offsetMinute * 60 + offsetSecond;
+        if (offsetStart == '-') {
+            offsetSeconds = -offsetSeconds;
+        }
+        return tryCreateOffsetDateTime(start,
+                                       index,
+                                       second,
+                                       nano,
+                                       ZoneOffset.ofTotalSeconds(offsetSeconds));
+    }
+
+    private OffsetDateTime tryCreateOffsetDateTime(int start,
+                                                   int end,
+                                                   int second,
+                                                   int nano,
+                                                   ZoneOffset offset) {
+        if (end >= bufferLength || buffer[end] != '"') {
+            return null;
+        }
+        byte[] bytes = buffer;
+        int year = Parsers.parseFourDigits(bytes, start);
+        int month = Parsers.parseTwoDigits(bytes, start + 5);
+        int day = Parsers.parseTwoDigits(bytes, start + 8);
+        int hour = Parsers.parseTwoDigits(bytes, start + 11);
+        int minute = Parsers.parseTwoDigits(bytes, start + 14);
+        if ((year | month | day | hour | minute) < 0) {
             return null;
         }
         try {
-            ZoneOffset offset = ZoneOffset.ofTotalSeconds(offsetSeconds);
             OffsetDateTime result = OffsetDateTime.of(year, month, day, hour, minute, second, nano, offset);
-            currentIndex = index;
+            currentIndex = end;
             return result;
         } catch (DateTimeException e) {
             return null;
         }
+    }
+
+    private OffsetDateTime readOffsetDateTimeFallback() {
+        String value = readString();
+        if (value == null) {
+            throw createException("Offset date-time cannot be null");
+        }
+        return OffsetDateTime.parse(value);
     }
 
     @Override

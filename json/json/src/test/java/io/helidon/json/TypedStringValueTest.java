@@ -256,6 +256,98 @@ class TypedStringValueTest {
         }
     }
 
+    @Test
+    void testOffsetDateTimeFractionWidthsMatchDefaultParsing() {
+        String fraction = "123456789";
+        for (int fractionLength = 0; fractionLength <= fraction.length(); fractionLength++) {
+            String value = "2024-02-29T23:58:57"
+                    + (fractionLength == 0 ? "" : "." + fraction.substring(0, fractionLength))
+                    + 'Z';
+
+            assertOffsetDateTimeMatchesDefaultParsing('"' + value + "\",0");
+        }
+    }
+
+    @Test
+    void testOffsetDateTimeOffsetFormsMatchDefaultParsing() {
+        for (String time : new String[] {"14:30", "14:30:45"}) {
+            for (String offset : new String[] {
+                    "Z",
+                    "+00:00",
+                    "-00:00",
+                    "+00:00:01",
+                    "-00:00:01",
+                    "+02:30",
+                    "-02:30",
+                    "+02:30:15",
+                    "-02:30:15",
+                    "+18:00",
+                    "-18:00"}) {
+                assertOffsetDateTimeMatchesDefaultParsing("\"2023-10-15T" + time + offset + "\",0");
+            }
+        }
+    }
+
+    @Test
+    void testOffsetDateTimeFallbackFormsMatchDefaultParsing() {
+        for (String json : new String[] {
+                "\"+10000-01-01T00:00Z\",0",
+                "\"-0001-01-01T00:00Z\",0",
+                "\"2023-10-15t14:30:45z\",0",
+                "\"2023-10-15T14:30:45+01\",0",
+                "\"2023-10-15T14:30:45.0Z\",0",
+                "\"\\u0032\\u0030\\u0032\\u0033-10-15T14:30:45Z\",0",
+                "\"2023-10-15\\u005414:30:45Z\",0",
+                "\"2023-10-15T14:30:45\\u005a\",0"}) {
+            assertOffsetDateTimeMatchesDefaultParsing(json);
+        }
+    }
+
+    @Test
+    void testInvalidOffsetDateTimesMatchDefaultParsing() {
+        for (String value : new String[] {
+                "1900-02-29T00:00:00Z",
+                "2023-00-01T00:00:00Z",
+                "2023-01-00T00:00:00Z",
+                "2023-01-01T24:00:00Z",
+                "2023-01-01T00:60:00Z",
+                "2023-01-01T00:00:60Z",
+                "2023-01-01T00:00:00.Z",
+                "2023-01-01T00:00:00.1234567890Z",
+                "2023-01-01T00:00:00+19:00",
+                "2023-01-01T00:00:00+18:00:01",
+                "2023-01-01T00:00:00+00:60",
+                "2023-01-01T00:00:00+00:00:60",
+                "2023-01-01T00:00:00+0130"}) {
+            assertOffsetDateTimeMatchesDefaultParsing('"' + value + "\",0");
+        }
+    }
+
+    @Test
+    void testMalformedOffsetDateTimesMatchDefaultParsing() {
+        for (String json : new String[] {
+                "null",
+                "123",
+                "\"2023-01-01T00:00:00\\q\"",
+                "\"2023-01-01T00:00:00\\u12\"",
+                "\"2023-01-01T00:00:00Z"}) {
+            assertOffsetDateTimeMatchesDefaultParsing(json);
+        }
+
+        assertOffsetDateTimeMatchesDefaultParsing(new byte[] {'"', '2', '0', '2', '3', 0x1f, '"'}, 0, 7);
+    }
+
+    @Test
+    void testOffsetDateTimeLogicalSlicesMatchDefaultParsing() {
+        String json = "\"2023-10-15T14:30:45.123456789+02:30:15\",0";
+        for (int prefixLength : new int[] {0, 1, 7, 8}) {
+            byte[] bytes = ("x".repeat(prefixLength) + json + 'x').getBytes(StandardCharsets.UTF_8);
+
+            assertOffsetDateTimeMatchesDefaultParsing(bytes, prefixLength, json.length());
+            assertOffsetDateTimeMatchesDefaultParsing(bytes, prefixLength, json.indexOf(',') - 1);
+        }
+    }
+
     @ParameterizedTest
     @EnumSource(ParserMethod.class)
     void testOffsetDateTimeAcrossParserImplementations(ParserMethod parserMethod) {
@@ -341,6 +433,55 @@ class TypedStringValueTest {
         JsonParser parser = JsonParser.create("null");
 
         assertThrows(JsonException.class, parser::readOffsetDateTime);
+    }
+
+    private static void assertOffsetDateTimeMatchesDefaultParsing(String json) {
+        byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+        assertOffsetDateTimeMatchesDefaultParsing(bytes, 0, bytes.length);
+    }
+
+    private static void assertOffsetDateTimeMatchesDefaultParsing(byte[] json, int start, int length) {
+        JsonParser defaultParser = JsonParser.create(json, start, length);
+        JsonParser optimizedParser = JsonParser.create(json, start, length);
+        OffsetDateTime expected;
+        try {
+            expected = readOffsetDateTimeDefault(defaultParser);
+        } catch (RuntimeException expectedException) {
+            RuntimeException actualException = assertThrows(RuntimeException.class, optimizedParser::readOffsetDateTime);
+
+            assertThat(actualException.getClass(), is((Object) expectedException.getClass()));
+            assertThat(actualException.getMessage(), is(expectedException.getMessage()));
+            assertParserPositionMatches(defaultParser, optimizedParser);
+            return;
+        }
+
+        assertThat(optimizedParser.readOffsetDateTime(), is(expected));
+        assertParserPositionMatches(defaultParser, optimizedParser);
+        if (defaultParser.hasNext()) {
+            assertThat(optimizedParser.nextToken(), is(defaultParser.nextToken()));
+            assertParserPositionMatches(defaultParser, optimizedParser);
+        }
+    }
+
+    private static OffsetDateTime readOffsetDateTimeDefault(JsonParser parser) {
+        String value = parser.readString();
+        if (value == null) {
+            throw parser.createException("Offset date-time cannot be null");
+        }
+        return OffsetDateTime.parse(value);
+    }
+
+    private static void assertParserPositionMatches(JsonParser expected, JsonParser actual) {
+        assertThat(actual.hasNext(), is(expected.hasNext()));
+        byte expectedByte;
+        try {
+            expectedByte = expected.currentByte();
+        } catch (RuntimeException expectedException) {
+            RuntimeException actualException = assertThrows(RuntimeException.class, actual::currentByte);
+            assertThat(actualException.getClass(), is((Object) expectedException.getClass()));
+            return;
+        }
+        assertThat(actual.currentByte(), is(expectedByte));
     }
 
     private static JsonParser typedReadProbe(String methodName, Object result) {

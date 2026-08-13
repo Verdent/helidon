@@ -223,6 +223,7 @@ class TypedStringValueTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "2023-10-15T14:30Z",
+            "2023-10-15T14:30+02:30",
             "2023-10-15T14:30:45Z",
             "2023-10-15T14:30:45.1Z",
             "2023-10-15T14:30:45.123456789Z",

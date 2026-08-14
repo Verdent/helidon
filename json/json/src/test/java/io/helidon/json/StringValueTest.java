@@ -90,7 +90,8 @@ class StringValueTest {
         for (int length : new int[] {0, 1, 7, 8, 9, 15, 16, 17, 23, 24, 25, 31, 32,
                 55, 56, 57, 63, 64, 65, 100, 127, 128, 129, 256, 10_000}) {
             String expected = "a".repeat(length);
-            JsonParser parser = JsonParser.create(('"' + expected + '"').getBytes(StandardCharsets.UTF_8));
+            byte[] json = ("xxx\"" + expected + "\"xxx").getBytes(StandardCharsets.UTF_8);
+            JsonParser parser = JsonParser.create(json, 3, length + 2);
 
             assertThat("Unexpected value for length " + length, parser.readString(), is(expected));
             assertThat("Unexpected parser state for length " + length, parser.hasNext(), is(false));

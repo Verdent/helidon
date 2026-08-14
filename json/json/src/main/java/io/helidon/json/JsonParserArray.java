@@ -130,11 +130,17 @@ class JsonParserArray extends JsonTextParser {
 
     @Override
     public byte nextToken() {
-        byte b;
         if (++currentIndex == bufferLength) {
             throw createException("Unexpected end of the JSON found");
         }
-        b = buffer[currentIndex];
+        byte b = buffer[currentIndex];
+        if ((b & 0xFF) > 0x20) {
+            return b;
+        }
+        return nextTokenSlow(b);
+    }
+
+    private byte nextTokenSlow(byte b) {
         if (!WHITESPACE_CHARS[b & 0xFF]) {
             return b;
         }
@@ -331,7 +337,7 @@ class JsonParserArray extends JsonTextParser {
         int stop = offset + (Long.numberOfTrailingZeros(stopMask) >>> 3);
         if (buffer[stop] == '"') {
             currentIndex = stop;
-            return new String(buffer, stringStart, stop - stringStart, StandardCharsets.ISO_8859_1);
+            return copyLatin1String(buffer, stringStart, stop - stringStart);
         }
         return readStringDecoded();
     }
@@ -348,7 +354,7 @@ class JsonParserArray extends JsonTextParser {
             byte b = buffer[offset];
             if (b == '"') {
                 currentIndex = offset;
-                return new String(buffer, stringStart, offset - stringStart, StandardCharsets.ISO_8859_1);
+                return copyLatin1String(buffer, stringStart, offset - stringStart);
             }
             if (b == '\\' || b < 0x20) {
                 return readStringDecoded();
@@ -418,6 +424,12 @@ class JsonParserArray extends JsonTextParser {
         long quoteOrControl = (word ^ BYTE_TWOS) - QUOTE_CONTROL_LIMIT_BYTES;
         long backslash = (word ^ BACKSLASH_BYTES) - BYTE_ONES;
         return (quoteOrControl | backslash | word) & BYTE_HIGH_BITS;
+    }
+
+    @SuppressWarnings("deprecation")
+    private static String copyLatin1String(byte[] bytes, int offset, int length) {
+        // hibyte=0 is exactly unsigned Latin-1; this avoids charset dispatch while retaining the defensive copy.
+        return new String(bytes, 0, offset, length);
     }
 
     @Override

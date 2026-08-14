@@ -16,9 +16,14 @@
 
 package io.helidon.json;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
+import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -197,6 +202,113 @@ class NumericValueTest {
         JsonParser parser = parserMethod.createParser(json);
 
         assertThrows(JsonException.class, parser::readLong);
+    }
+
+    @ParameterizedTest
+    @EnumSource(ParserMethod.class)
+    public void testParseLongPackedBoundariesAndState(ParserMethod parserMethod) {
+        String[][] cases = {
+                {"12345678,00000000000", "12345678", ","},
+                {"123456789,0000000000", "123456789", ","},
+                {"1234567890123456]000", "1234567890123456", "]"},
+                {"12345678901234567}00", "12345678901234567", "}"},
+                {"123456789012345678\"0", "123456789012345678", "\""},
+                {"1234567890123456789 true", "1234567890123456789", "t"},
+                {"-12345678901234567]00", "-12345678901234567", "]"},
+                {"9223372036854775807,0", "9223372036854775807", ","},
+                {"-9223372036854775808,0", "-9223372036854775808", ","}
+        };
+
+        for (String[] testCase : cases) {
+            JsonParser parser = parserMethod.createParser(testCase[0]);
+            long expected = Long.parseLong(testCase[1]);
+
+            assertThat(parserMethod + " value for " + testCase[0], parser.readLong(), is(expected));
+            assertThat(parserMethod + " cursor for " + testCase[0],
+                       parser.currentByte(),
+                       is((byte) testCase[1].charAt(testCase[1].length() - 1)));
+            assertThat(parserMethod + " hasNext for " + testCase[0], parser.hasNext(), is(true));
+            assertThat(parserMethod + " next token for " + testCase[0],
+                       parser.nextToken(),
+                       is((byte) testCase[2].charAt(0)));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(ParserMethod.class)
+    public void testParseLongPackedFallbackState(ParserMethod parserMethod) {
+        String[][] cases = {
+                {"123456789012345678.75 true0000", "5", "t"},
+                {"123456789012345678e2 true00000", "8", "e"},
+                {"123456789012345678:0000000000", "8", ":"},
+                {"123456789012345678x0000000000", "8", "x"}
+        };
+
+        for (String[] testCase : cases) {
+            JsonParser parser = parserMethod.createParser(testCase[0]);
+
+            assertThat(parserMethod + " value for " + testCase[0],
+                       parser.readLong(),
+                       is(123456789012345678L));
+            assertThat(parserMethod + " cursor for " + testCase[0],
+                       parser.currentByte(),
+                       is((byte) testCase[1].charAt(0)));
+            assertThat(parserMethod + " hasNext for " + testCase[0], parser.hasNext(), is(true));
+            assertThat(parserMethod + " next token for " + testCase[0],
+                       parser.nextToken(),
+                       is((byte) testCase[2].charAt(0)));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(ParserMethod.class)
+    public void testParseLongPackedOverflowState(ParserMethod parserMethod) {
+        String[] cases = {
+                "9223372036854775808,0",
+                "-9223372036854775809,0",
+                "10000000000000000000,0",
+                "00000000000000000000,0"
+        };
+
+        for (String json : cases) {
+            JsonParser parser = parserMethod.createParser(json);
+
+            JsonException exception = assertThrows(JsonException.class, parser::readLong, parserMethod + " " + json);
+            assertThat(exception.getMessage(), containsString("The number is too big for a long value"));
+            assertThat(parserMethod + " cursor for " + json,
+                       parser.currentByte(),
+                       is((byte) json.charAt(json.indexOf(',') - 1)));
+            assertThat(parserMethod + " hasNext for " + json, parser.hasNext(), is(true));
+            assertThat(parserMethod + " next token for " + json, parser.nextToken(), is((byte) ','));
+        }
+    }
+
+    @Test
+    public void testParseLongArraySliceAlignmentsAndLogicalBounds() {
+        String packedJson = "123456789012345678,0";
+        byte[] packedToken = packedJson.getBytes(StandardCharsets.UTF_8);
+        String boundedJson = Long.toString(Long.MAX_VALUE);
+        byte[] boundedToken = boundedJson.getBytes(StandardCharsets.UTF_8);
+
+        for (int offset = 0; offset < 16; offset++) {
+            byte[] packedBuffer = new byte[offset + packedToken.length + Long.BYTES];
+            Arrays.fill(packedBuffer, (byte) '9');
+            System.arraycopy(packedToken, 0, packedBuffer, offset, packedToken.length);
+            JsonParser packedParser = JsonParser.create(packedBuffer, offset, packedToken.length);
+
+            assertThat("packed value at offset " + offset, packedParser.readLong(), is(123456789012345678L));
+            assertThat("packed cursor at offset " + offset, packedParser.currentByte(), is((byte) '8'));
+            assertThat("packed next token at offset " + offset, packedParser.nextToken(), is((byte) ','));
+
+            byte[] boundedBuffer = new byte[offset + boundedToken.length + Long.BYTES];
+            Arrays.fill(boundedBuffer, (byte) '9');
+            System.arraycopy(boundedToken, 0, boundedBuffer, offset, boundedToken.length);
+            JsonParser boundedParser = JsonParser.create(boundedBuffer, offset, boundedToken.length);
+
+            assertThat("bounded value at offset " + offset, boundedParser.readLong(), is(Long.MAX_VALUE));
+            assertThat("bounded cursor at offset " + offset, boundedParser.currentByte(), is((byte) '7'));
+            assertThat("bounded hasNext at offset " + offset, boundedParser.hasNext(), is(false));
+        }
     }
 
     // Floating point parsing tests

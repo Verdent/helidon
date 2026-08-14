@@ -38,6 +38,9 @@ class JsonParserArray extends JsonTextParser {
 
     private static final VarHandle LONG_LE = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.LITTLE_ENDIAN);
 
+    private static final long ASCII_ZEROES = 0x3030303030303030L;
+    private static final long ASCII_NINES = 0x3939393939393939L;
+    private static final long EIGHT_DIGITS = 100_000_000L;
     private static final long BYTE_ONES = 0x0101010101010101L;
     private static final long BYTE_TWOS = 0x0202020202020202L;
     private static final long BYTE_HIGH_BITS = 0x8080808080808080L;
@@ -2408,6 +2411,48 @@ class JsonParserArray extends JsonTextParser {
         throw createException("The number is too big for a long value");
     }
 
+    private int parseEightDigits(int offset) {
+        long chunk = (long) LONG_LE.get(buffer, offset);
+        long digits = chunk - ASCII_ZEROES;
+        if (((digits | (ASCII_NINES - chunk)) & BYTE_HIGH_BITS) != 0) {
+            return -1;
+        }
+        long pairs = (digits * 10 + (digits >>> 8)) & 0x00FF00FF00FF00FFL;
+        long quads = (pairs * 100 + (pairs >>> 16)) & 0x0000FFFF0000FFFFL;
+        return (int) ((quads & 0xFFFF) * 10_000 + (quads >>> 32));
+    }
+
+    private long parseLongPackedTail(boolean negative, long firstTenDigits) {
+        int start = currentIndex;
+        int packedBlock = parseEightDigits(start);
+        if (packedBlock < 0) {
+            return 0;
+        }
+
+        long result = firstTenDigits * EIGHT_DIGITS + packedBlock;
+        int terminatorIndex = start + 8;
+        int digit19 = buffer[terminatorIndex] - '0';
+        if (digit19 >= 0 && digit19 <= 9) {
+            int lastAllowedDigit = negative ? 8 : 7;
+            if (result > LONG_SIZE_BORDER || (result == LONG_SIZE_BORDER && digit19 > lastAllowedDigit)) {
+                return 0;
+            }
+            result = result * 10 + digit19;
+            terminatorIndex++;
+        }
+
+        byte terminator = buffer[terminatorIndex];
+        if (terminator != ','
+                && terminator != '}'
+                && terminator != ']'
+                && terminator != '"'
+                && !WHITESPACE_CHARS[terminator & 0xFF]) {
+            return 0;
+        }
+        currentIndex = terminatorIndex - 1;
+        return result;
+    }
+
     @SuppressWarnings("checkstyle:MethodLength")
     private long parseLongFast(boolean negative) {
         int digit1 = WHOLE_NUMBER_PARTS[currentByte()];
@@ -2481,6 +2526,22 @@ class JsonParserArray extends JsonTextParser {
                     + digit8 * 100L
                     + digit9 * 10L
                     + digit10;
+        }
+
+        long firstTenDigits = digit1 * 1000000000L
+                + digit2 * 100000000L
+                + digit3 * 10000000L
+                + digit4 * 1000000L
+                + digit5 * 100000L
+                + digit6 * 10000L
+                + digit7 * 1000L
+                + digit8 * 100L
+                + digit9 * 10L
+                + digit10;
+        int packedStart = currentIndex;
+        long packedResult = parseLongPackedTail(negative, firstTenDigits);
+        if (currentIndex != packedStart) {
+            return packedResult;
         }
         int digit12 = WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF];
         if (digit12 < 0) {

@@ -59,7 +59,11 @@ class LongArrayConverter implements JsonConverter<long[]> {
         if (lastByte == ']') {
             return emptyArray;
         }
-        array[index++] = Deserializers.deserialize(parser, deserializer);
+        JsonDeserializer<Long> deserializer = this.deserializer;
+        PrimitiveLongConverter primitiveDeserializer = deserializer instanceof PrimitiveLongConverter converter
+                ? converter
+                : null;
+        array[index++] = deserializeElement(parser, deserializer, primitiveDeserializer);
         lastByte = parser.nextToken();
         while (lastByte == ',') {
             if (index == array.length) {
@@ -68,7 +72,7 @@ class LongArrayConverter implements JsonConverter<long[]> {
                 array = tmp;
             }
             parser.nextToken();
-            array[index++] = Deserializers.deserialize(parser, deserializer);
+            array[index++] = deserializeElement(parser, deserializer, primitiveDeserializer);
             lastByte = parser.nextToken();
         }
         if (lastByte != ']') {
@@ -91,5 +95,17 @@ class LongArrayConverter implements JsonConverter<long[]> {
     @Override
     public GenericType<long[]> type() {
         return TYPE;
+    }
+
+    private static long deserializeElement(JsonParser parser,
+                                           JsonDeserializer<Long> deserializer,
+                                           PrimitiveLongConverter primitiveDeserializer) {
+        if (primitiveDeserializer == null) {
+            return Deserializers.deserialize(parser, deserializer);
+        }
+        if (parser.checkNull()) {
+            return primitiveDeserializer.deserializeNull();
+        }
+        return primitiveDeserializer.deserializeLong(parser);
     }
 }

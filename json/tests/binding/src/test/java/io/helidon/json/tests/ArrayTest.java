@@ -16,16 +16,22 @@
 
 package io.helidon.json.tests;
 
+import io.helidon.common.GenericType;
+import io.helidon.json.JsonException;
+import io.helidon.json.JsonParser;
 import io.helidon.json.binding.Json;
 import io.helidon.json.binding.JsonBinding;
+import io.helidon.json.binding.JsonDeserializer;
 import io.helidon.testing.junit5.Testing;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.CoreMatchers.notNullValue;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @Testing.Test
 public class ArrayTest {
@@ -144,6 +150,42 @@ public class ArrayTest {
         assertThat(deserialized, is(expectedArray));
     }
 
+    @ParameterizedTest
+    @EnumSource(BindingMethod.class)
+    public void testLongArrayDeserializationParameterized(BindingMethod bindingMethod) {
+        assertThat(bindingMethod.deserialize(jsonBinding, "[]", long[].class), is(new long[0]));
+        assertThat(bindingMethod.deserialize(jsonBinding, "[1,2,3,4,5]", long[].class),
+                   is(new long[] {1, 2, 3, 4, 5}));
+        assertThat(bindingMethod.deserialize(jsonBinding,
+                                             "[0,\"1\",null,-2,9223372036854775807,\"-9223372036854775808\"]",
+                                             long[].class),
+                   is(new long[] {0, 1, 0, -2, Long.MAX_VALUE, Long.MIN_VALUE}));
+        assertThat(bindingMethod.deserialize(jsonBinding, "[1,2,3,4,5,6,7,8,9,10,11]", long[].class),
+                   is(new long[] {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}));
+        assertThrows(JsonException.class, () -> bindingMethod.deserialize(jsonBinding, "[nulk]", long[].class));
+        assertThrows(JsonException.class, () -> bindingMethod.deserialize(jsonBinding, "[1 2]", long[].class));
+    }
+
+    @ParameterizedTest
+    @EnumSource(BindingMethod.class)
+    public void testLongArrayCustomDeserializerParameterized(BindingMethod bindingMethod) {
+        JsonBinding customBinding = JsonBinding.builder()
+                .addDeserializer(new CustomLongDeserializer())
+                .build();
+
+        long[] deserialized = bindingMethod.deserialize(customBinding, "[1,null,2,3,4,5,6]", long[].class);
+        assertThat(deserialized, is(new long[] {101, -1, 102, 103, 104, 105, 106}));
+    }
+
+    @Test
+    public void testLongArraySmile() {
+        Long[] values = {Long.MIN_VALUE, -1L, 0L, null, 1L, Long.MAX_VALUE};
+        byte[] smile = SmileBindingSupport.serializeSmile(jsonBinding, values);
+
+        long[] deserialized = SmileBindingSupport.deserializeSmile(jsonBinding, smile, long[].class);
+        assertThat(deserialized, is(new long[] {Long.MIN_VALUE, -1, 0, 0, 1, Long.MAX_VALUE}));
+    }
+
     @Json.Entity
     record OneDimensionPrimitiveArray(int[] intArray) {
     }
@@ -158,5 +200,24 @@ public class ArrayTest {
 
     @Json.Entity
     record TwoDimensionReferenceTypeArray(String[][] stringArray) {
+    }
+
+    private static final class CustomLongDeserializer implements JsonDeserializer<Long> {
+        private static final GenericType<Long> TYPE = GenericType.create(long.class);
+
+        @Override
+        public Long deserialize(JsonParser parser) {
+            return parser.readLong() + 100;
+        }
+
+        @Override
+        public Long deserializeNull() {
+            return -1L;
+        }
+
+        @Override
+        public GenericType<Long> type() {
+            return TYPE;
+        }
     }
 }

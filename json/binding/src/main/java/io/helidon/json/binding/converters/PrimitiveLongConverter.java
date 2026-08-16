@@ -42,6 +42,10 @@ class PrimitiveLongConverter implements JsonConverter<Long> {
 
     @Override
     public Long deserialize(JsonParser parser) {
+        return deserializeLong(parser);
+    }
+
+    long deserializeLong(JsonParser parser) {
         byte lastByte = parser.currentByte();
         if (lastByte == '\"') {
             parser.nextToken();

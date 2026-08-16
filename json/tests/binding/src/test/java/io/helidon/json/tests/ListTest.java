@@ -20,6 +20,7 @@ import java.io.ByteArrayInputStream;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedList;
 import java.util.List;
 
@@ -97,13 +98,26 @@ public class ListTest {
     @ParameterizedTest
     @EnumSource(BindingMethod.class)
     public void testListDeserializationParameterized(BindingMethod bindingMethod) {
-        List<String> list = List.of("a", "b", "c");
-
-        String json = "[\"a\",\"b\",\"c\"]";
-
+        List<List<String>> expected = List.of(
+                List.of(),
+                List.of("a"),
+                List.of("a", "b"),
+                List.of("a", "b", "c"),
+                List.of("a", "b", "c", "d"),
+                Arrays.asList("a", null, "c", null, "e"));
+        List<String> jsonValues = List.of(
+                "[]",
+                "[\"a\"]",
+                "[\"a\",\"b\"]",
+                "[\"a\",\"b\",\"c\"]",
+                "[\"a\",\"b\",\"c\",\"d\"]",
+                "[\"a\",null,\"c\",null,\"e\"]");
         GenericType<List<String>> type = new GenericType<>() { };
-        List<String> deserialized = bindingMethod.deserialize(jsonBinding, json, type);
-        assertThat(deserialized, is(list));
+
+        for (int i = 0; i < jsonValues.size(); i++) {
+            List<String> deserialized = bindingMethod.deserialize(jsonBinding, jsonValues.get(i), type);
+            assertThat(deserialized, is(expected.get(i)));
+        }
     }
 
     @ParameterizedTest

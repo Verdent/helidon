@@ -108,6 +108,7 @@ class ListBindingFactory implements JsonBindingFactory<List<?>> {
             if (lastByte == ']') {
                 return createInstance(0);
             }
+            JsonDeserializer<Object> deserializer = this.deserializer;
             Object v1 = parser.checkNull() ? deserializer.deserializeNull() : deserializer.deserialize(parser);
             lastByte = parser.nextToken();
             if (lastByte == ']') {

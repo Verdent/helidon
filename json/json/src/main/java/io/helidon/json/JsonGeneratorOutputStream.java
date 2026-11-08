@@ -31,7 +31,18 @@ class JsonGeneratorOutputStream extends JsonGeneratorBase {
 
     private static final int INITIAL_BUFFER_SIZE = 256;
     private static final int MAX_BUFFER_SIZE = 1024;
-    private static final String LONG_MIN_VALUE_TEXT = Long.toString(Long.MIN_VALUE);
+    private static final byte[] DIGIT_PAIRS = ("0001020304050607080910111213141516171819"
+            + "2021222324252627282930313233343536373839"
+            + "4041424344454647484950515253545556575859"
+            + "6061626364656667686970717273747576777879"
+            + "8081828384858687888990919293949596979899").getBytes(StandardCharsets.US_ASCII);
+    private static final long[] NEGATIVE_POWERS_OF_TEN = {
+            -1L, -10L, -100L, -1_000L,
+            -10_000L, -100_000L, -1_000_000L, -10_000_000L,
+            -100_000_000L, -1_000_000_000L, -10_000_000_000L, -100_000_000_000L,
+            -1_000_000_000_000L, -10_000_000_000_000L, -100_000_000_000_000L, -1_000_000_000_000_000L,
+            -10_000_000_000_000_000L, -100_000_000_000_000_000L, -1_000_000_000_000_000_000L
+    };
     private static final byte[] HEX_DIGITS = "0123456789ABCDEF".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] INDENT = new byte[STACK_SIZE * INDENT_SIZE];
 
@@ -41,7 +52,6 @@ class JsonGeneratorOutputStream extends JsonGeneratorBase {
 
     private final OutputStream outputStream;
     private byte[] buffer = new byte[INITIAL_BUFFER_SIZE];
-    private byte[] digits;
     private int index = 0;
     private boolean closed;
 
@@ -52,7 +62,7 @@ class JsonGeneratorOutputStream extends JsonGeneratorBase {
 
     @Override
     protected void ensureCapacity(int extra) {
-        if (index + extra < buffer.length) {
+        if (index + extra <= buffer.length) {
             return;
         }
         if (extra <= MAX_BUFFER_SIZE && buffer.length < MAX_BUFFER_SIZE) {
@@ -120,36 +130,74 @@ class JsonGeneratorOutputStream extends JsonGeneratorBase {
 
     @Override
     protected void writeInt(int value) {
-        writeLong(value);
+        boolean negative = value < 0;
+        int remaining = negative ? value : -value;
+        if (remaining == 0) {
+            writeByteExact(Bytes.ZERO_DIGIT_BYTE);
+            return;
+        }
+        // The complement is the magnitude minus one, including MIN_VALUE. Approximate log10(2) as 1233 / 4096,
+        // then correct the decimal length against the next power of ten.
+        int estimate = ((32 - Integer.numberOfLeadingZeros(~remaining)) * 1233) >>> 12;
+        int length = estimate + (remaining <= NEGATIVE_POWERS_OF_TEN[estimate] ? 1 : 0) + (negative ? 1 : 0);
+        ensureCapacity(length);
+        int end = index + length;
+        int position = end;
+        byte[] target = buffer;
+        while (remaining <= -100) {
+            int quotient = remaining / 100;
+            int pair = (quotient * 100 - remaining) << 1;
+            target[--position] = DIGIT_PAIRS[pair + 1];
+            target[--position] = DIGIT_PAIRS[pair];
+            remaining = quotient;
+        }
+        int last = -remaining;
+        if (last >= 10) {
+            target[--position] = DIGIT_PAIRS[(last << 1) + 1];
+            target[--position] = DIGIT_PAIRS[last << 1];
+        } else {
+            target[--position] = (byte) ('0' + last);
+        }
+        if (negative) {
+            target[--position] = Bytes.MINUS_SIGN_BYTE;
+        }
+        index = end;
     }
 
     @Override
     protected void writeLong(long value) {
-        if (value == 0) {
+        boolean negative = value < 0;
+        long remaining = negative ? value : -value;
+        if (remaining == 0) {
             writeByteExact(Bytes.ZERO_DIGIT_BYTE);
             return;
         }
-        if (value == Long.MIN_VALUE) {
-            writeAscii(LONG_MIN_VALUE_TEXT);
-            return;
+        // The complement is the magnitude minus one, including MIN_VALUE. Approximate log10(2) as 1233 / 4096,
+        // then correct the decimal length against the next power of ten.
+        int estimate = ((64 - Long.numberOfLeadingZeros(~remaining)) * 1233) >>> 12;
+        int length = estimate + (remaining <= NEGATIVE_POWERS_OF_TEN[estimate] ? 1 : 0) + (negative ? 1 : 0);
+        ensureCapacity(length);
+        int end = index + length;
+        int position = end;
+        byte[] target = buffer;
+        while (remaining <= -100) {
+            long quotient = remaining / 100;
+            int pair = (int) (quotient * 100 - remaining) << 1;
+            target[--position] = DIGIT_PAIRS[pair + 1];
+            target[--position] = DIGIT_PAIRS[pair];
+            remaining = quotient;
         }
-        byte[] digitsBuffer = digitsBuffer();
-        long toProcess = value;
-        int digits = 0;
-        boolean negative = value < 0;
+        int last = (int) -remaining;
+        if (last >= 10) {
+            target[--position] = DIGIT_PAIRS[(last << 1) + 1];
+            target[--position] = DIGIT_PAIRS[last << 1];
+        } else {
+            target[--position] = (byte) ('0' + last);
+        }
         if (negative) {
-            ensureCapacity(1);
-            buffer[index++] = Bytes.MINUS_SIGN_BYTE;
-            toProcess = -toProcess;
+            target[--position] = Bytes.MINUS_SIGN_BYTE;
         }
-        while (toProcess > 0) {
-            digitsBuffer[digits++] = (byte) ('0' + toProcess % 10);
-            toProcess /= 10;
-        }
-        ensureCapacity(digits);
-        for (int i = --digits; i >= 0; i--) {
-            buffer[index++] = digitsBuffer[i];
-        }
+        index = end;
     }
 
     @Override
@@ -356,15 +404,6 @@ class JsonGeneratorOutputStream extends JsonGeneratorBase {
             start += chunkLength;
             remaining -= chunkLength;
         }
-    }
-
-    private byte[] digitsBuffer() {
-        byte[] result = digits;
-        if (result == null) {
-            result = new byte[20];
-            digits = result;
-        }
-        return result;
     }
 
     private static boolean isAsciiPlain(char c) {

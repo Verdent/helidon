@@ -434,50 +434,36 @@ class JsonParserArray extends JsonTextParser {
 
     @Override
     public UUID readUuid() {
-        if (currentByte() != '"') {
-            String value = readString();
-            if (value == null) {
-                throw createException("UUID cannot be null");
+        int start = currentIndex + 1;
+        if (currentByte() == '"' && bufferLength - start > 36 && buffer[start + 36] == '"') {
+            UUID result = Parsers.tryParseUuid(buffer, start, start + 36);
+            if (result != null) {
+                currentIndex = start + 36;
+                return result;
             }
-            return UUID.fromString(value);
         }
-        int stringStart = currentIndex + 1;
-        try {
-            skipString();
-        } catch (JsonException e) {
-            currentIndex = stringStart - 1;
-            return UUID.fromString(readString());
+        String value = readString();
+        if (value == null) {
+            throw createException("UUID cannot be null");
         }
-        UUID result = Parsers.tryParseUuid(buffer, stringStart, currentIndex);
-        if (result != null) {
-            return result;
-        }
-        currentIndex = stringStart - 1;
-        return UUID.fromString(readString());
+        return UUID.fromString(value);
     }
 
     @Override
     public LocalDate readLocalDate() {
-        if (currentByte() != '"') {
-            String value = readString();
-            if (value == null) {
-                throw createException("Local date cannot be null");
+        int start = currentIndex + 1;
+        if (currentByte() == '"' && bufferLength - start > 10 && buffer[start + 10] == '"') {
+            LocalDate result = Parsers.tryParseLocalDate(buffer, start, start + 10);
+            if (result != null) {
+                currentIndex = start + 10;
+                return result;
             }
-            return LocalDate.parse(value);
         }
-        int stringStart = currentIndex + 1;
-        try {
-            skipString();
-        } catch (JsonException e) {
-            currentIndex = stringStart - 1;
-            return LocalDate.parse(readString());
+        String value = readString();
+        if (value == null) {
+            throw createException("Local date cannot be null");
         }
-        LocalDate result = Parsers.tryParseLocalDate(buffer, stringStart, currentIndex);
-        if (result != null) {
-            return result;
-        }
-        currentIndex = stringStart - 1;
-        return LocalDate.parse(readString());
+        return LocalDate.parse(value);
     }
 
     @Override

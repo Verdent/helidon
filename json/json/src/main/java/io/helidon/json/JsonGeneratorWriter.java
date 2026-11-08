@@ -130,8 +130,19 @@ class JsonGeneratorWriter extends JsonGeneratorBase {
     protected void writeString(String value) {
         try {
             writer.write('\"');
+            int start = 0;
             for (int i = 0; i < value.length(); i++) {
-                writeJsonChar(value.charAt(i));
+                char c = value.charAt(i);
+                if (c < 0x20 || c == '\\' || c == '"' || Character.isSurrogate(c)) {
+                    if (i > start) {
+                        writer.write(value, start, i - start);
+                    }
+                    writeJsonChar(c);
+                    start = i + 1;
+                }
+            }
+            if (start < value.length()) {
+                writer.write(value, start, value.length() - start);
             }
             writer.write('\"');
         } catch (IOException e) {

@@ -23,6 +23,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.UUID;
+import java.util.function.Function;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -433,6 +434,71 @@ class TypedStringValueTest {
         JsonParser parser = JsonParser.create("null");
 
         assertThrows(JsonException.class, parser::readOffsetDateTime);
+    }
+
+    @Test
+    void canonicalTypedReadsPreserveSlicesMarksAndFollowingTokens() {
+        String uuid = "550e8400-e29b-41d4-a716-446655440000";
+        String date = "2024-02-29";
+        for (int padding = 0; padding < 16; padding++) {
+            for (String value : new String[] {uuid, date}) {
+                String json = '"' + value + "\",7";
+                byte[] bytes = ("x".repeat(padding) + json + "unused").getBytes(StandardCharsets.UTF_8);
+                JsonParser parser = JsonParser.create(bytes, padding, json.length());
+                parser.mark();
+                Object expected = value.equals(uuid) ? UUID.fromString(value) : LocalDate.parse(value);
+                assertThat(value.equals(uuid) ? parser.readUuid() : parser.readLocalDate(), is(expected));
+                parser.resetToMark();
+                assertThat(value.equals(uuid) ? parser.readUuid() : parser.readLocalDate(), is(expected));
+                assertThat(parser.nextToken(), is((byte) ','));
+                parser.nextToken();
+                assertThat(parser.readInt(), is(7));
+                assertThat(parser.hasNext(), is(false));
+
+                JsonParser truncated = JsonParser.create(bytes, padding, value.length() + 1);
+                if (value.equals(uuid)) {
+                    assertThrows(JsonException.class, truncated::readUuid);
+                } else {
+                    assertThrows(JsonException.class, truncated::readLocalDate);
+                }
+            }
+        }
+    }
+
+    @Test
+    void typedReadsPreserveValidationWithinCanonicalWidth() {
+        for (String value : new String[] {"550e8400-e29b-41d4-a716-446655440000", "2024-02-29"}) {
+            boolean uuid = value.length() == 36;
+            Function<String, ?> conversion = uuid ? UUID::fromString : LocalDate::parse;
+            Function<JsonParser, ?> read = uuid ? JsonParser::readUuid : JsonParser::readLocalDate;
+            byte[] json = ('"' + value + "\",7").getBytes(StandardCharsets.UTF_8);
+            for (int position = 1; position <= value.length(); position++) {
+                for (byte replacement : new byte[] {0x1f, (byte) 0xff, '"', '\\', 'x'}) {
+                    byte[] changed = json.clone();
+                    changed[position] = replacement;
+                    assertTypedReadMatchesStringConversion(changed, conversion, read);
+                }
+            }
+        }
+    }
+
+    private static void assertTypedReadMatchesStringConversion(byte[] input,
+                                                              Function<String, ?> conversion,
+                                                              Function<JsonParser, ?> read) {
+        JsonParser expectedParser = JsonParser.create(input);
+        JsonParser actualParser = JsonParser.create(input);
+        Object expected;
+        try {
+            expected = conversion.apply(expectedParser.readString());
+        } catch (RuntimeException expectedException) {
+            RuntimeException actualException = assertThrows(RuntimeException.class, () -> read.apply(actualParser));
+            assertThat(actualException.getClass(), is((Object) expectedException.getClass()));
+            assertThat(actualException.getMessage(), is(expectedException.getMessage()));
+            assertParserPositionMatches(expectedParser, actualParser);
+            return;
+        }
+        assertThat(read.apply(actualParser), is(expected));
+        assertParserPositionMatches(expectedParser, actualParser);
     }
 
     private static void assertOffsetDateTimeMatchesDefaultParsing(String json) {

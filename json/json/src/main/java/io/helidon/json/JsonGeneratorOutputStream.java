@@ -44,6 +44,9 @@ class JsonGeneratorOutputStream extends JsonGeneratorBase {
             -10_000_000_000_000_000L, -100_000_000_000_000_000L, -1_000_000_000_000_000_000L
     };
     private static final byte[] HEX_DIGITS = "0123456789ABCDEF".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] NAN_BYTES = "\"NaN\"".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] NEGATIVE_INFINITY_BYTES = "\"-Infinity\"".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] POSITIVE_INFINITY_BYTES = "\"Infinity\"".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] INDENT = new byte[STACK_SIZE * INDENT_SIZE];
 
     static {
@@ -52,6 +55,7 @@ class JsonGeneratorOutputStream extends JsonGeneratorBase {
 
     private final OutputStream outputStream;
     private byte[] buffer = new byte[INITIAL_BUFFER_SIZE];
+    private StringBuilder numberBuffer;
     private int index = 0;
     private boolean closed;
 
@@ -202,98 +206,56 @@ class JsonGeneratorOutputStream extends JsonGeneratorBase {
 
     @Override
     protected void writeFloat(float value) {
-        //Performance improvement needed
-        if (Float.isNaN(value)) {
-            ensureCapacity(5);
-            buffer[index++] = (byte) '"';
-            buffer[index++] = (byte) 'N';
-            buffer[index++] = (byte) 'a';
-            buffer[index++] = (byte) 'N';
-            buffer[index++] = (byte) '"';
+        if (!Float.isFinite(value)) {
+            writeNonFinite(value);
             return;
-        } else if (Float.NEGATIVE_INFINITY == value) {
-            ensureCapacity(11);
-            buffer[index++] = (byte) '"';
-            buffer[index++] = (byte) '-';
-            buffer[index++] = (byte) 'I';
-            buffer[index++] = (byte) 'n';
-            buffer[index++] = (byte) 'f';
-            buffer[index++] = (byte) 'i';
-            buffer[index++] = (byte) 'n';
-            buffer[index++] = (byte) 'i';
-            buffer[index++] = (byte) 't';
-            buffer[index++] = (byte) 'y';
-            buffer[index++] = (byte) '"';
-            return;
-        } else if (Float.POSITIVE_INFINITY == value) {
-            ensureCapacity(10);
-            buffer[index++] = (byte) '"';
-            buffer[index++] = (byte) 'I';
-            buffer[index++] = (byte) 'n';
-            buffer[index++] = (byte) 'f';
-            buffer[index++] = (byte) 'i';
-            buffer[index++] = (byte) 'n';
-            buffer[index++] = (byte) 'i';
-            buffer[index++] = (byte) 't';
-            buffer[index++] = (byte) 'y';
-            buffer[index++] = (byte) '"';
-            return;
-        } else if (Float.floatToRawIntBits(value) == 0) {
+        }
+        int bits = Float.floatToRawIntBits(value);
+        if (bits == 0) {
             ensureCapacity(3);
             buffer[index++] = (byte) '0';
             buffer[index++] = (byte) '.';
             buffer[index++] = (byte) '0';
             return;
         }
-        writeAscii(Float.toString(value));
+        if (bits == Integer.MIN_VALUE) {
+            ensureCapacity(4);
+            buffer[index++] = Bytes.MINUS_SIGN_BYTE;
+            buffer[index++] = (byte) '0';
+            buffer[index++] = (byte) '.';
+            buffer[index++] = (byte) '0';
+            return;
+        }
+        StringBuilder number = numberBuffer();
+        number.append(value);
+        writeNumber(number);
     }
 
     @Override
     protected void writeDouble(double value) {
-        //Performance improvement needed
-        if (Double.isNaN(value)) {
-            ensureCapacity(5);
-            buffer[index++] = (byte) '"';
-            buffer[index++] = (byte) 'N';
-            buffer[index++] = (byte) 'a';
-            buffer[index++] = (byte) 'N';
-            buffer[index++] = (byte) '"';
+        if (!Double.isFinite(value)) {
+            writeNonFinite(value);
             return;
-        } else if (Double.NEGATIVE_INFINITY == value) {
-            ensureCapacity(11);
-            buffer[index++] = (byte) '"';
-            buffer[index++] = (byte) '-';
-            buffer[index++] = (byte) 'I';
-            buffer[index++] = (byte) 'n';
-            buffer[index++] = (byte) 'f';
-            buffer[index++] = (byte) 'i';
-            buffer[index++] = (byte) 'n';
-            buffer[index++] = (byte) 'i';
-            buffer[index++] = (byte) 't';
-            buffer[index++] = (byte) 'y';
-            buffer[index++] = (byte) '"';
-            return;
-        } else if (Double.POSITIVE_INFINITY == value) {
-            ensureCapacity(10);
-            buffer[index++] = (byte) '"';
-            buffer[index++] = (byte) 'I';
-            buffer[index++] = (byte) 'n';
-            buffer[index++] = (byte) 'f';
-            buffer[index++] = (byte) 'i';
-            buffer[index++] = (byte) 'n';
-            buffer[index++] = (byte) 'i';
-            buffer[index++] = (byte) 't';
-            buffer[index++] = (byte) 'y';
-            buffer[index++] = (byte) '"';
-            return;
-        } else if (Double.doubleToRawLongBits(value) == 0L) {
+        }
+        long bits = Double.doubleToRawLongBits(value);
+        if (bits == 0L) {
             ensureCapacity(3);
             buffer[index++] = (byte) '0';
             buffer[index++] = (byte) '.';
             buffer[index++] = (byte) '0';
             return;
         }
-        writeAscii(Double.toString(value));
+        if (bits == Long.MIN_VALUE) {
+            ensureCapacity(4);
+            buffer[index++] = Bytes.MINUS_SIGN_BYTE;
+            buffer[index++] = (byte) '0';
+            buffer[index++] = (byte) '.';
+            buffer[index++] = (byte) '0';
+            return;
+        }
+        StringBuilder number = numberBuffer();
+        number.append(value);
+        writeNumber(number);
     }
 
     @Override
@@ -370,6 +332,38 @@ class JsonGeneratorOutputStream extends JsonGeneratorBase {
         } catch (IOException e) {
             throw new JsonException("Stream write failed", e);
         }
+    }
+
+    private void writeNonFinite(double value) {
+        if (Double.isNaN(value)) {
+            writeBytes(NAN_BYTES);
+        } else if (value < 0.0) {
+            writeBytes(NEGATIVE_INFINITY_BYTES);
+        } else {
+            writeBytes(POSITIVE_INFINITY_BYTES);
+        }
+    }
+
+    private StringBuilder numberBuffer() {
+        StringBuilder result = numberBuffer;
+        if (result == null) {
+            result = new StringBuilder(32);
+            numberBuffer = result;
+        } else {
+            result.setLength(0);
+        }
+        return result;
+    }
+
+    private void writeNumber(StringBuilder value) {
+        int length = value.length();
+        ensureCapacity(length);
+        byte[] target = buffer;
+        int start = index;
+        for (int i = 0; i < length; i++) {
+            target[start + i] = (byte) value.charAt(i);
+        }
+        index = start + length;
     }
 
     private void growBuffer(int requiredCapacity) {

@@ -394,6 +394,9 @@ class JsonGeneratorOutputStream extends JsonGeneratorBase {
     @SuppressWarnings("deprecation")
     private void writeAscii(String value, int start, int end) {
         int remaining = end - start;
+        if (remaining >= MAX_BUFFER_SIZE && buffer.length < MAX_BUFFER_SIZE) {
+            growBuffer(MAX_BUFFER_SIZE);
+        }
         while (remaining > 0) {
             if (index == buffer.length) {
                 writeBuffer();

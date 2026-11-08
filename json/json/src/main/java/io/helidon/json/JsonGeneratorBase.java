@@ -521,6 +521,7 @@ public abstract class JsonGeneratorBase implements JsonGenerator {
     @Override
     public JsonGenerator writeBinary(byte[] value) {
         validateValueWrite();
+        beforeWrite();
         writeBinaryArray(value);
         keyWritten = false;
         return this;

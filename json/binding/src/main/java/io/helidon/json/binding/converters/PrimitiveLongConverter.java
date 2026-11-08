@@ -41,6 +41,11 @@ class PrimitiveLongConverter implements JsonConverter<Long> {
     }
 
     @Override
+    public boolean directSerialization() {
+        return true;
+    }
+
+    @Override
     public Long deserialize(JsonParser parser) {
         return deserializeLong(parser);
     }

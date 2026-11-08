@@ -41,6 +41,11 @@ class PrimitiveIntegerConverter implements JsonConverter<Integer> {
     }
 
     @Override
+    public boolean directSerialization() {
+        return true;
+    }
+
+    @Override
     public Integer deserialize(JsonParser parser) {
         byte lastByte = parser.currentByte();
         if (lastByte == '\"') {

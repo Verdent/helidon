@@ -41,6 +41,11 @@ class StringConverter implements JsonConverter<String> {
     }
 
     @Override
+    public boolean directSerialization() {
+        return true;
+    }
+
+    @Override
     public String deserialize(JsonParser parser) {
         return parser.readString();
     }

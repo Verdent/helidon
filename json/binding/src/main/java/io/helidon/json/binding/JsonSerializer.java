@@ -44,6 +44,23 @@ public interface JsonSerializer<T> extends JsonComponent<T> {
     void serialize(JsonGenerator generator, T instance, boolean writeNulls);
 
     /**
+     * Whether non-null values can be written directly using the generator overload for this serializer's declared type.
+     * Generated converters may use this capability for supported scalar types to avoid boxing and serializer dispatch.
+     * A direct write must have the same behavior as {@link #serialize(JsonGenerator, Object, boolean)} for either value of
+     * {@code writeNulls}, with every supported generator implementation. Null values still use
+     * {@link #serializeNull(JsonGenerator)}.
+     * <p>
+     * The result must remain constant for the lifetime of this serializer, including before and after
+     * {@link #configure(JsonBindingConfigurator)}. Generated converters may query and cache this capability before the
+     * serializer is configured. The default is {@code false}, preserving the behavior of custom serializers.
+     *
+     * @return whether direct scalar serialization is supported
+     */
+    default boolean directSerialization() {
+        return false;
+    }
+
+    /**
      * Serializes a null value.
      * <p>
      * This method is called when a null value needs to be serialized.

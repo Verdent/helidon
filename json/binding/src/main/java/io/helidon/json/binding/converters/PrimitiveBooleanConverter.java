@@ -41,6 +41,11 @@ class PrimitiveBooleanConverter implements JsonConverter<Boolean> {
     }
 
     @Override
+    public boolean directSerialization() {
+        return true;
+    }
+
+    @Override
     public Boolean deserialize(JsonParser parser) {
         byte lastByte = parser.currentByte();
         switch (lastByte) {

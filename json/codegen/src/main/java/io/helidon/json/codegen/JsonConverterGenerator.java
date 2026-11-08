@@ -56,6 +56,10 @@ class JsonConverterGenerator {
     private static final Supplier<?> DEFAULT_TYPE_VALUE = () -> null;
     private static final Map<TypeName, Supplier<?>> DEFAULT_TYPE_VALUES;
     private static final String WRITE_NULLS = "writeNulls";
+    private static final Set<TypeName> DIRECT_SERIALIZATION_TYPES = Set.of(TypeNames.PRIMITIVE_INT,
+                                                                         TypeNames.PRIMITIVE_LONG,
+                                                                         TypeNames.PRIMITIVE_BOOLEAN,
+                                                                         TypeNames.STRING);
 
     static {
         Map<TypeName, Supplier<?>> tmp = new HashMap<>();
@@ -562,6 +566,29 @@ class JsonConverterGenerator {
                         .addContent(typeName)
                         .addContentLine(">() {});");
             }
+            if (typeToConfigure.mode == TypeConfigMode.DIRECT_SERIALIZATION) {
+                // Keep writer lambdas non-capturing; the configured serializer is passed for each value.
+                String writerField = "writer" + capitalize(fieldName);
+                method.addContentLine("if (" + fieldName + ".directSerialization()) {");
+                if (typeName.equals(TypeNames.STRING)) {
+                    method.addContentLine(writerField + " = (generator, serializer, value, key, writeNulls) -> {")
+                            .addContentLine("if (value != null) {")
+                            .addContentLine("generator.write(key, value);")
+                            .addContent("}").addContentLine(" else {")
+                            .addContent(JsonTypes.JSON_SERIALIZERS)
+                            .addContentLine(".serialize(generator, serializer, value, key, writeNulls);")
+                            .addContentLine("}")
+                            .addContent("}").addContentLine(";");
+                } else {
+                    method.addContentLine(writerField + " = (generator, _, value, key, _) -> generator.write(key, value);");
+                }
+                method.addContent("}").addContentLine(" else {")
+                        .addContentLine(writerField + " = (generator, serializer, value, key, writeNulls) -> {")
+                        .addContent(JsonTypes.JSON_SERIALIZERS)
+                        .addContentLine(".serialize(generator, serializer, value, key, writeNulls);")
+                        .addContent("}").addContentLine(";")
+                        .addContentLine("}");
+            }
         }
     }
 
@@ -597,6 +624,7 @@ class JsonConverterGenerator {
                 .toList();
 
         Set<String> createdSerializers = new HashSet<>();
+        Set<String> writerTypeNames = scalarWriterTypeNames(converterInfo);
         for (JsonProperty jsonProperty : jsonProperties) {
             String key = jsonProperty.serializationName().orElseThrow();
             String keyFieldName = fieldNames.unique(constantName(key) + "_KEY");
@@ -610,6 +638,8 @@ class JsonConverterGenerator {
                     .addContentLiteral(key)
                     .addContent(")"));
 
+            TypeName propertyType = jsonProperty.serializationType().orElseThrow();
+            boolean direct = jsonProperty.serializer().isEmpty() && DIRECT_SERIALIZATION_TYPES.contains(propertyType);
             String fieldName = jsonProperty.serializer()
                     .map(serializer -> {
                         String constantName = fieldNames.unique(constantName(key) + "_SERIALIZER");
@@ -626,6 +656,8 @@ class JsonConverterGenerator {
                         String fn;
                         if (!resolved.typeArguments().isEmpty()) {
                             fn = fieldNames.unique("serializer" + capitalize(key));
+                        } else if (direct && !type.equals(TypeNames.STRING)) {
+                            fn = fieldNames.serializer(type, "primitiveSerializer" + ensureUpperStart(type));
                         } else {
                             fn = fieldNames.serializer(type, "serializer" + ensureUpperStart(type));
                         }
@@ -639,8 +671,29 @@ class JsonConverterGenerator {
                             classBuilder.addField(fieldBuilder -> fieldBuilder.name(fn)
                                     .isVolatile(true)
                                     .type(converterType));
+                            if (direct) {
+                                String writerName = ensureUpperStart(type) + "FieldWriter";
+                                while (!writerTypeNames.add(writerName)) {
+                                    writerName += "_";
+                                }
+                                String selectedWriterName = writerName;
+                                classBuilder.addField(fieldBuilder -> fieldBuilder.name("writer" + capitalize(fn))
+                                        .isVolatile(true)
+                                        .type(TypeName.create(selectedWriterName)));
+                                classBuilder.addInnerClass(writer -> writer.name(selectedWriterName)
+                                        .accessModifier(AccessModifier.PRIVATE)
+                                        .classType(ElementKind.INTERFACE)
+                                        .addAnnotation(Annotation.create(FunctionalInterface.class))
+                                        .addMethod(writerMethod -> writerMethod.name("serialize")
+                                                .addParameter(JsonTypes.JSON_GENERATOR, "generator")
+                                                .addParameter(converterType, "serializer")
+                                                .addParameter(type, "value")
+                                                .addParameter(JsonTypes.JSON_KEY, "key")
+                                                .addParameter(TypeNames.PRIMITIVE_BOOLEAN, WRITE_NULLS)));
+                            }
                             toConfigure.putIfAbsent(fn,
-                                                    new TypeToConfigure(TypeConfigMode.SERIALIZATION,
+                                                    new TypeToConfigure(direct ? TypeConfigMode.DIRECT_SERIALIZATION
+                                                                                : TypeConfigMode.SERIALIZATION,
                                                                         fn,
                                                                         resolved,
                                                                         type,
@@ -655,13 +708,47 @@ class JsonConverterGenerator {
                     .or(jsonProperty::fieldName)
                     .orElseThrow();
 
-            method.addContent(JsonTypes.JSON_SERIALIZERS)
-                    .addContentLine(".serialize(generator, " + fieldName + ", "
-                                            + "instance." + accessor + ", "
-                                            + keyFieldName + ", "
-                                            + jsonProperty.nullable() + ");");
+            if (direct) {
+                method.addContentLine("writer" + capitalize(fieldName) + ".serialize(generator, " + fieldName
+                                              + ", instance." + accessor + ", " + keyFieldName + ", "
+                                              + jsonProperty.nullable() + ");");
+            } else {
+                method.addContent(JsonTypes.JSON_SERIALIZERS)
+                        .addContentLine(".serialize(generator, " + fieldName + ", instance." + accessor + ", "
+                                                + keyFieldName + ", " + jsonProperty.nullable() + ");");
+            }
         }
         method.addContentLine("generator.writeObjectEnd();");
+    }
+
+    private static Set<String> scalarWriterTypeNames(ConvertedTypeInfo converterInfo) {
+        // Private writer interfaces must not shadow any application type referenced by the generated converter.
+        Set<String> names = new HashSet<>();
+        addScalarWriterTypeNames(names, converterInfo.originalType());
+        addScalarWriterTypeNames(names, converterInfo.converterType());
+        addScalarWriterTypeNames(names, converterInfo.wildcardsGenerics());
+        addScalarWriterTypeNames(names, converterInfo.objectsGenerics());
+        converterInfo.genericParamsWithIndexes().keySet().forEach(type -> addScalarWriterTypeNames(names, type));
+        converterInfo.builderInfo().ifPresent(builder -> addScalarWriterTypeNames(names, builder.builderType()));
+        converterInfo.polymorphicInfo().ifPresent(polymorphic -> {
+            polymorphic.aliases().values().forEach(type -> addScalarWriterTypeNames(names, type));
+            polymorphic.defaultSubtype().ifPresent(type -> addScalarWriterTypeNames(names, type));
+        });
+        for (JsonProperty property : converterInfo.jsonProperties().values()) {
+            property.serializationType().ifPresent(type -> addScalarWriterTypeNames(names, type));
+            property.deserializationType().ifPresent(type -> addScalarWriterTypeNames(names, type));
+            property.serializer().ifPresent(type -> addScalarWriterTypeNames(names, type));
+            property.deserializer().ifPresent(type -> addScalarWriterTypeNames(names, type));
+        }
+        return names;
+    }
+
+    private static void addScalarWriterTypeNames(Set<String> names, TypeName type) {
+        names.add(type.className());
+        names.addAll(type.enclosingNames());
+        type.typeArguments().forEach(argument -> addScalarWriterTypeNames(names, argument));
+        type.upperBounds().forEach(bound -> addScalarWriterTypeNames(names, bound));
+        type.lowerBounds().forEach(bound -> addScalarWriterTypeNames(names, bound));
     }
 
     private static void addExtraProperties(Method.Builder method, ConvertedTypeInfo converterInfo) {
@@ -1321,6 +1408,7 @@ class JsonConverterGenerator {
 
     private enum TypeConfigMode {
         SERIALIZATION("serializer"),
+        DIRECT_SERIALIZATION("serializer"),
         DESERIALIZATION("deserializer");
 
         private final String method;

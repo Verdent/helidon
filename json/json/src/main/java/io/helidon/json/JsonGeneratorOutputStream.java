@@ -16,21 +16,34 @@
 
 package io.helidon.json;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 import io.helidon.common.buffers.Bytes;
 
 class JsonGeneratorOutputStream extends JsonGeneratorBase {
 
-    private static final int INITIAL_BUFFER_SIZE = 256;
+    private static final int INITIAL_BUFFER_SIZE = 128;
+    private static final int MIN_CACHED_BUFFER_SIZE = 256;
     private static final int MAX_BUFFER_SIZE = 1024;
+    private static final int BUFFER_CACHE_SLOTS = 32;
+    private static final int BUFFER_CACHE_STRIDE = 16;
+    private static final byte[] CLOSED_BUFFER = new byte[0];
+    private static final AtomicReferenceArray<byte[]> BUFFER_CACHE =
+            new AtomicReferenceArray<>(BUFFER_CACHE_SLOTS * BUFFER_CACHE_STRIDE);
+    private static final VarHandle BUFFER_HANDLE;
+    private static final VarHandle INT_VIEW = MethodHandles.byteArrayViewVarHandle(int[].class, ByteOrder.LITTLE_ENDIAN);
     private static final byte[] DIGIT_PAIRS = ("0001020304050607080910111213141516171819"
             + "2021222324252627282930313233343536373839"
             + "4041424344454647484950515253545556575859"
@@ -50,24 +63,37 @@ class JsonGeneratorOutputStream extends JsonGeneratorBase {
     private static final byte[] INDENT = new byte[STACK_SIZE * INDENT_SIZE];
 
     static {
-        java.util.Arrays.fill(INDENT, (byte) ' ');
+        try {
+            BUFFER_HANDLE = MethodHandles.lookup().findVarHandle(JsonGeneratorOutputStream.class, "buffer", byte[].class);
+        } catch (ReflectiveOperationException e) {
+            throw new ExceptionInInitializerError(e);
+        }
+        Arrays.fill(INDENT, (byte) ' ');
     }
 
     private final OutputStream outputStream;
-    private byte[] buffer = new byte[INITIAL_BUFFER_SIZE];
+    private final boolean cacheBuffers;
+    private byte[] buffer;
     private StringBuilder numberBuffer;
+    private int bufferCacheSlot = -1;
     private int index = 0;
     private boolean closed;
 
     JsonGeneratorOutputStream(OutputStream outputStream, boolean prettyPrint) {
         super(prettyPrint);
         this.outputStream = outputStream;
+        cacheBuffers = outputStream instanceof JsonGenerator.BufferSink
+                || (outputStream != null && outputStream.getClass() == ByteArrayOutputStream.class);
+        buffer = new byte[cacheBuffers ? INITIAL_BUFFER_SIZE : MIN_CACHED_BUFFER_SIZE];
     }
 
     @Override
     protected void ensureCapacity(int extra) {
         if (index + extra <= buffer.length) {
             return;
+        }
+        if (closed) {
+            throw new IllegalStateException("JSON generator is closed");
         }
         if (extra <= MAX_BUFFER_SIZE && buffer.length < MAX_BUFFER_SIZE) {
             growBuffer(Math.min(MAX_BUFFER_SIZE, index + extra));
@@ -92,24 +118,48 @@ class JsonGeneratorOutputStream extends JsonGeneratorBase {
 
     @Override
     protected void writeString(String value) {
-        ensureCapacity(1);
-        buffer[index++] = Bytes.DOUBLE_QUOTE_BYTE;
-
-        int asciiStart = 0;
         int length = value.length();
-        for (int i = 0; i < length; i++) {
-            char c = value.charAt(i);
-            if (isAsciiPlain(c)) {
-                continue;
-            }
-            writeAscii(value, asciiStart, i);
-            encodeChar(c);
-            asciiStart = i + 1;
+        boolean fits = length <= buffer.length - index - 2;
+        if (!fits && cacheBuffers && buffer.length < MIN_CACHED_BUFFER_SIZE && length <= MAX_BUFFER_SIZE - 2) {
+            ensureCapacity(length + 2);
+            fits = true;
         }
-        writeAscii(value, asciiStart, length);
-
+        byte[] target = buffer;
+        int position = index;
+        if (fits) {
+            target[position++] = Bytes.DOUBLE_QUOTE_BYTE;
+            int i = 0;
+            for (; i <= length - 4; i += 4) {
+                int c0 = value.charAt(i);
+                int c1 = value.charAt(i + 1);
+                int c2 = value.charAt(i + 2);
+                int c3 = value.charAt(i + 3);
+                if ((c0 | c1 | c2 | c3) >= 0x80) {
+                    break;
+                }
+                int word = c0 | (c1 << 8) | (c2 << 16) | (c3 << 24);
+                if (!isAsciiPlainWord(word)) {
+                    break;
+                }
+                INT_VIEW.set(target, position, word);
+                position += 4;
+            }
+            for (; i < length; i++) {
+                char c = value.charAt(i);
+                if (!isAsciiPlain(c)) {
+                    index = position;
+                    writeStringRemainder(value, i);
+                    return;
+                }
+                target[position++] = (byte) c;
+            }
+            target[position++] = Bytes.DOUBLE_QUOTE_BYTE;
+            index = position;
+            return;
+        }
         ensureCapacity(1);
         buffer[index++] = Bytes.DOUBLE_QUOTE_BYTE;
+        writeStringRemainder(value, 0);
     }
 
     @Override
@@ -309,16 +359,52 @@ class JsonGeneratorOutputStream extends JsonGeneratorBase {
     public void close() {
         if (!closed) {
             closed = true;
+            byte[] completed = buffer;
+            if (cacheBuffers && completed.length >= MIN_CACHED_BUFFER_SIZE) {
+                completed = (byte[]) BUFFER_HANDLE.getAndSet(this, CLOSED_BUFFER);
+            } else {
+                buffer = CLOSED_BUFFER;
+            }
+            if (completed.length == 0) {
+                return;
+            }
+            int length = index;
+            index = 0;
             try {
-                outputStream.write(buffer, 0, index);
+                outputStream.write(completed, 0, length);
                 outputStream.flush();
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
+            } finally {
+                if (cacheBuffers && completed.length >= MIN_CACHED_BUFFER_SIZE && completed.length <= MAX_BUFFER_SIZE) {
+                    // Only sinks that cannot retain or inspect the unused array range participate in this cache.
+                    byte[] cached = BUFFER_CACHE.get(bufferCacheSlot);
+                    if (cached == null || cached.length < completed.length) {
+                        // Replacing an unleased entry may discard a buffer, but cannot affect an active generator.
+                        BUFFER_CACHE.lazySet(bufferCacheSlot, completed);
+                    }
+                }
             }
         }
     }
 
+    private static boolean isAsciiPlainWord(int word) {
+        // All four bytes are ASCII. The common case is above quote and excludes backslash.
+        int notBackslash = (word ^ 0xA3A3A3A3) + 0x01010101;
+        if ((notBackslash & (word + 0x5D5D5D5D) & 0x80808080) == 0x80808080) {
+            return true;
+        }
+        // Spaces and exclamation marks are also plain; reject controls and zero quote-XOR lanes.
+        int quote = word ^ 0x22222222;
+        return ((word - 0x20202020) & 0x80808080) == 0
+                && ((quote - 0x01010101) & ~quote & 0x80808080) == 0
+                && (notBackslash & 0x80808080) == 0x80808080;
+    }
+
     private void writeBuffer() {
+        if (closed) {
+            throw new IllegalStateException("JSON generator is closed");
+        }
         if (index == 0) {
             return;
         }
@@ -355,6 +441,23 @@ class JsonGeneratorOutputStream extends JsonGeneratorBase {
         return result;
     }
 
+    private void writeStringRemainder(String value, int start) {
+        int asciiStart = start;
+        int length = value.length();
+        for (int i = start; i < length; i++) {
+            char c = value.charAt(i);
+            if (isAsciiPlain(c)) {
+                continue;
+            }
+            writeAscii(value, asciiStart, i);
+            encodeChar(c);
+            asciiStart = i + 1;
+        }
+        writeAscii(value, asciiStart, length);
+        ensureCapacity(1);
+        buffer[index++] = Bytes.DOUBLE_QUOTE_BYTE;
+    }
+
     private void writeNumber(StringBuilder value) {
         int length = value.length();
         ensureCapacity(length);
@@ -367,11 +470,25 @@ class JsonGeneratorOutputStream extends JsonGeneratorBase {
     }
 
     private void growBuffer(int requiredCapacity) {
-        int newLength = buffer.length;
+        if (closed) {
+            throw new IllegalStateException("JSON generator is closed");
+        }
+        int newLength = Math.max(buffer.length, MIN_CACHED_BUFFER_SIZE);
         while (newLength < requiredCapacity) {
             newLength <<= 1;
         }
-        buffer = Arrays.copyOf(buffer, newLength);
+        byte[] replacement = null;
+        if (cacheBuffers && newLength <= MAX_BUFFER_SIZE) {
+            if (bufferCacheSlot == -1) {
+                bufferCacheSlot = ((int) Thread.currentThread().threadId() & (BUFFER_CACHE_SLOTS - 1)) * BUFFER_CACHE_STRIDE;
+            }
+            replacement = BUFFER_CACHE.getAndSet(bufferCacheSlot, null);
+        }
+        if (replacement == null || replacement.length < newLength) {
+            replacement = new byte[newLength];
+        }
+        System.arraycopy(buffer, 0, replacement, 0, index);
+        buffer = replacement;
     }
 
     private void writeAscii(String value) {
@@ -392,8 +509,12 @@ class JsonGeneratorOutputStream extends JsonGeneratorBase {
             growBuffer(MAX_BUFFER_SIZE);
         }
         while (remaining > 0) {
-            if (index == buffer.length) {
-                writeBuffer();
+            if (index >= buffer.length) {
+                if (buffer.length < MIN_CACHED_BUFFER_SIZE) {
+                    growBuffer(MIN_CACHED_BUFFER_SIZE);
+                } else {
+                    writeBuffer();
+                }
             }
             int chunkLength = Math.min(remaining, buffer.length - index);
             value.getBytes(start, start + chunkLength, buffer, index);

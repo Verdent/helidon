@@ -16,18 +16,53 @@
 
 package io.helidon.json.binding;
 
-import java.io.ByteArrayOutputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Objects;
+
+import io.helidon.json.JsonGenerator;
 
 /**
  * Collects one binding result. The caller discards this stream after obtaining the result,
  * so a completely filled buffer can become the returned byte array without copying.
+ * Each instance belongs to one serialization operation and is not shared between threads.
  */
-final class JsonByteArrayOutputStream extends ByteArrayOutputStream {
-    JsonByteArrayOutputStream() {
-        super(0);
+final class JsonByteArrayOutputStream extends OutputStream implements JsonGenerator.BufferSink {
+    private static final byte[] EMPTY_BYTES = new byte[0];
+
+    private byte[] buffer = EMPTY_BYTES;
+    private int count;
+
+    @Override
+    public void write(int value) {
+        ensureCapacity(1);
+        buffer[count++] = (byte) value;
+    }
+
+    @Override
+    public void write(byte[] value, int offset, int length) {
+        Objects.checkFromIndexSize(offset, length, value.length);
+        ensureCapacity(length);
+        System.arraycopy(value, offset, buffer, count, length);
+        count += length;
     }
 
     byte[] bytes() {
-        return count == buf.length ? buf : toByteArray();
+        return count != 0 && count == buffer.length ? buffer : Arrays.copyOf(buffer, count);
+    }
+
+    String string() {
+        return new String(buffer, 0, count, StandardCharsets.UTF_8);
+    }
+
+    private void ensureCapacity(int extra) {
+        int required = count + extra;
+        if (required < 0) {
+            throw new OutOfMemoryError("JSON output exceeds the maximum array size");
+        }
+        if (required > buffer.length) {
+            buffer = Arrays.copyOf(buffer, Math.max(required, buffer.length << 1));
+        }
     }
 }

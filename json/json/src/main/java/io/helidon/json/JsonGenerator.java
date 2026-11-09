@@ -492,4 +492,15 @@ public interface JsonGenerator extends AutoCloseable {
      */
     @Override
     void close();
+
+    /**
+     * Opt-in contract for output streams that allow generator buffers to be reused.
+     * <p>
+     * During a {@code write} call, an {@link OutputStream} implementing this interface may inspect only the supplied byte
+     * range. Once the call returns or throws, neither the stream nor any component to which it delegates may retain access
+     * to the supplied array or any view of it. The generator may overwrite or reuse the array immediately after the call.
+     */
+    @Api.Preview
+    interface BufferSink {
+    }
 }

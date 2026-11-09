@@ -19,12 +19,18 @@ package io.helidon.json;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.StringWriter;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 import java.util.StringJoiner;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -33,6 +39,8 @@ import org.junit.jupiter.params.provider.EnumSource;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.CoreMatchers.sameInstance;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.greaterThanOrEqualTo;
+import static org.hamcrest.Matchers.lessThanOrEqualTo;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class JsonGeneratorOutputStreamTest {
@@ -97,6 +105,188 @@ class JsonGeneratorOutputStreamTest {
     }
 
     @Test
+    void preservesEveryCharacterAfterPlainPrefixes() {
+        StringWriter expected = new StringWriter();
+        ByteArrayOutputStream actual = new ByteArrayOutputStream();
+        try (JsonGenerator writer = JsonGenerator.create(expected);
+             JsonGenerator stream = JsonGenerator.create(actual)) {
+            writer.writeArrayStart();
+            stream.writeArrayStart();
+            for (int c = Character.MIN_VALUE; c <= Character.MAX_VALUE; c++) {
+                String value = "abcdefgh".substring(0, c & 7) + (char) c + "tail";
+                writer.write(value);
+                stream.write(value);
+            }
+            writer.writeArrayEnd();
+            stream.writeArrayEnd();
+        }
+        assertThat(actual.toString(StandardCharsets.UTF_8), is(expected.toString()));
+    }
+
+    @Test
+    void preservesAdjacentAsciiCharactersAtEveryWordPosition() {
+        StringWriter expected = new StringWriter();
+        ByteArrayOutputStream actual = new ByteArrayOutputStream();
+        try (JsonGenerator writer = JsonGenerator.create(expected);
+             JsonGenerator stream = JsonGenerator.create(actual)) {
+            writer.writeArrayStart();
+            stream.writeArrayStart();
+            for (int first = 0; first < 128; first++) {
+                for (int second = 0; second < 128; second++) {
+                    for (int offset = 0; offset < 4; offset++) {
+                        String value = "abcd".substring(0, offset) + (char) first + (char) second + "tail";
+                        writer.write(value);
+                        stream.write(value);
+                    }
+                }
+            }
+            writer.writeArrayEnd();
+            stream.writeArrayEnd();
+        }
+        assertThat(actual.toString(StandardCharsets.UTF_8), is(expected.toString()));
+    }
+
+    @Test
+    void preservesStringFallbackAtBufferBoundaries() {
+        for (int padding = 220; padding <= 260; padding++) {
+            for (String value : List.of("", "plain text", "plain\"escaped", "plain\\escaped", "plain\ncontrol",
+                                        "plainéunicode", "plain\u0100unicode", "plain€unicode", "plain😀pair",
+                                        "plain\uD800unpaired", "plain\uDC00unpaired", "x".repeat(254))) {
+                StringWriter expected = new StringWriter();
+                ByteArrayOutputStream actual = new ByteArrayOutputStream();
+                try (JsonGenerator writer = JsonGenerator.create(expected);
+                     JsonGenerator stream = JsonGenerator.create(actual)) {
+                    writer.writeArrayStart().write("x".repeat(padding)).write(value).write("tail").writeArrayEnd();
+                    stream.writeArrayStart().write("x".repeat(padding)).write(value).write("tail").writeArrayEnd();
+                }
+                assertThat("padding " + padding, actual.toString(StandardCharsets.UTF_8), is(expected.toString()));
+            }
+        }
+    }
+
+    @Test
+    void keepsCachedBuffersAwayFromInspectingSinks() {
+        ByteArrayOutputStream seed = new ByteArrayOutputStream();
+        try (JsonGenerator generator = JsonGenerator.create(seed)) {
+            generator.write("secret".repeat(100));
+        }
+        CapturingStream output = new CapturingStream();
+        try (JsonGenerator generator = JsonGenerator.create(output)) {
+            generator.write("visible".repeat(20));
+        }
+        assertThat(output.bytes.toString(StandardCharsets.UTF_8), is("\"" + "visible".repeat(20) + "\""));
+        int length = output.bytes.size();
+        assertThat(output.lastWriteBuffer.length, greaterThanOrEqualTo(length));
+        assertThat(Arrays.copyOfRange(output.lastWriteBuffer, length, output.lastWriteBuffer.length),
+                   is(new byte[output.lastWriteBuffer.length - length]));
+    }
+
+    @Test
+    void doesNotRetainOversizedKeyBuffers() {
+        ByteArrayOutputStream seed = new ByteArrayOutputStream();
+        try (JsonGenerator generator = JsonGenerator.create(seed)) {
+            generator.writeObjectStart().write(JsonKey.create("key".repeat(4096)), true).writeObjectEnd();
+        }
+        TrackingStream output = new TrackingStream();
+        try (JsonGenerator generator = JsonGenerator.create(output)) {
+            generator.write("visible".repeat(20));
+        }
+        assertThat(output.bytes.toString(StandardCharsets.UTF_8), is("\"" + "visible".repeat(20) + "\""));
+        assertThat(output.maximumBufferSize, lessThanOrEqualTo(1024));
+    }
+
+    @Test
+    void preventsRetainedWriteArgumentsFromObservingOtherGenerators() {
+        RetainingStream first = new RetainingStream();
+        try (JsonGenerator generator = JsonGenerator.create(first)) {
+            generator.write("first".repeat(28));
+        }
+        byte[] snapshot = first.retained.clone();
+        ByteArrayOutputStream second = new ByteArrayOutputStream();
+        try (JsonGenerator generator = JsonGenerator.create(second)) {
+            generator.write("second".repeat(40));
+            assertThat(first.retained, is(snapshot));
+        }
+        assertThat(first.retained, is(snapshot));
+        assertThat(second.toString(StandardCharsets.UTF_8), is("\"" + "second".repeat(40) + "\""));
+    }
+
+    @Test
+    void doesNotAssumeByteArrayStreamSubclassesCopyTheirInput() {
+        RetainingByteArrayStream first = new RetainingByteArrayStream();
+        try (JsonGenerator generator = JsonGenerator.create(first)) {
+            generator.write("first".repeat(28));
+        }
+        byte[] snapshot = first.retained.clone();
+        ByteArrayOutputStream second = new ByteArrayOutputStream();
+        try (JsonGenerator generator = JsonGenerator.create(second)) {
+            generator.write("second".repeat(40));
+            assertThat(first.retained, is(snapshot));
+        }
+        assertThat(first.retained, is(snapshot));
+        assertThat(first.toString(StandardCharsets.UTF_8), is("\"" + "first".repeat(28) + "\""));
+    }
+
+    @Test
+    void isolatesActiveGeneratorsAfterCloseFailuresAndLateWrites() {
+        for (boolean failWrite : new boolean[] {false, true}) {
+            TrackingStream failedOutput = new TrackingStream();
+            JsonGenerator failed = JsonGenerator.create(failedOutput);
+            failed.writeArrayStart().write("first".repeat(40));
+            failedOutput.failWrite = failWrite;
+            failedOutput.failFlush = !failWrite;
+            UncheckedIOException exception = assertThrows(UncheckedIOException.class, failed::close);
+            assertThat(exception.getCause(), sameInstance(failedOutput.failure));
+            assertThat(failedOutput.closed, is(false));
+
+            ByteArrayOutputStream secondOutput = new ByteArrayOutputStream();
+            try (JsonGenerator second = JsonGenerator.create(secondOutput)) {
+                second.writeArrayStart().write("second".repeat(40));
+                assertThrows(IllegalStateException.class, () -> failed.write("late"));
+                failed.close();
+                ByteArrayOutputStream thirdOutput = new ByteArrayOutputStream();
+                try (JsonGenerator third = JsonGenerator.create(thirdOutput)) {
+                    third.write("third".repeat(40));
+                }
+                assertThat(thirdOutput.toString(StandardCharsets.UTF_8), is("\"" + "third".repeat(40) + "\""));
+                second.write("tail").writeArrayEnd();
+            }
+            assertThat(secondOutput.toString(StandardCharsets.UTF_8), is("[\"" + "second".repeat(40) + "\",\"tail\"]"));
+        }
+    }
+
+    @Test
+    void isolatesConcurrentVirtualThreadGenerators() throws Exception {
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<Void>> tasks = new ArrayList<>();
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (int i = 0; i < 128; i++) {
+                int id = i;
+                tasks.add(executor.submit(() -> {
+                    start.await();
+                    String value = "value-" + id + "-\\\"" + "abcdef".repeat(100) + "é😀";
+                    GeneratorMethod.Target expected = GeneratorMethod.WRITER.createTarget();
+                    try (JsonGenerator generator = expected.createGenerator()) {
+                        generator.writeObjectStart().write("id", id).write("value", value).writeObjectEnd();
+                    }
+                    for (int iteration = 0; iteration < 16; iteration++) {
+                        GeneratorMethod.Target actual = GeneratorMethod.OUTPUT_STREAM.createTarget();
+                        try (JsonGenerator generator = actual.createGenerator()) {
+                            generator.writeObjectStart().write("id", id).write("value", value).writeObjectEnd();
+                        }
+                        assertThat("worker " + id + " iteration " + iteration, actual.generatedJson(), is(expected.generatedJson()));
+                    }
+                    return null;
+                }));
+            }
+            start.countDown();
+            for (Future<Void> task : tasks) {
+                task.get(10, TimeUnit.SECONDS);
+            }
+        }
+    }
+
+    @Test
     void flushesOnceWithoutClosingCallerStream() throws IOException {
         TrackingStream output = new TrackingStream();
         JsonGenerator generator = JsonGenerator.create(output);
@@ -154,13 +344,56 @@ class JsonGeneratorOutputStreamTest {
         assertThat(target.generatedJson(), is(expected.toString()));
     }
 
-    private static final class TrackingStream extends OutputStream {
+    private static final class CapturingStream extends OutputStream {
+        private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        private byte[] lastWriteBuffer;
+        private int maximumBufferSize;
+
+        @Override
+        public void write(int value) {
+            bytes.write(value);
+        }
+
+        @Override
+        public void write(byte[] value, int offset, int length) {
+            lastWriteBuffer = value.clone();
+            maximumBufferSize = Math.max(maximumBufferSize, value.length);
+            bytes.write(value, offset, length);
+        }
+    }
+
+    private static final class RetainingStream extends OutputStream {
+        private byte[] retained;
+
+        @Override
+        public void write(int value) {
+            retained = new byte[] {(byte) value};
+        }
+
+        @Override
+        public void write(byte[] value, int offset, int length) {
+            retained = value;
+        }
+    }
+
+    private static final class RetainingByteArrayStream extends ByteArrayOutputStream {
+        private byte[] retained;
+
+        @Override
+        public void write(byte[] value, int offset, int length) {
+            retained = value;
+            super.write(value, offset, length);
+        }
+    }
+
+    private static final class TrackingStream extends OutputStream implements JsonGenerator.BufferSink {
         private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         private final IOException failure = new IOException("sink failure");
         private int flushes;
         private boolean closed;
         private boolean failWrite;
         private boolean failFlush;
+        private int maximumBufferSize;
 
         @Override
         public void write(int value) throws IOException {
@@ -169,6 +402,7 @@ class JsonGeneratorOutputStreamTest {
 
         @Override
         public void write(byte[] value, int offset, int length) throws IOException {
+            maximumBufferSize = Math.max(maximumBufferSize, value.length);
             if (failWrite) {
                 failWrite = false;
                 throw failure;

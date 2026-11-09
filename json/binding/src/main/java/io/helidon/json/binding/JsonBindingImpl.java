@@ -103,7 +103,7 @@ final class JsonBindingImpl implements JsonBinding, JsonBindingConfigurator {
         }
         JsonByteArrayOutputStream outputStream = new JsonByteArrayOutputStream();
         serialize(outputStream, obj);
-        return outputStream.toString(StandardCharsets.UTF_8);
+        return outputStream.string();
     }
 
     @Override
@@ -113,7 +113,7 @@ final class JsonBindingImpl implements JsonBinding, JsonBindingConfigurator {
         }
         JsonByteArrayOutputStream outputStream = new JsonByteArrayOutputStream();
         serialize(outputStream, obj, type);
-        return outputStream.toString(StandardCharsets.UTF_8);
+        return outputStream.string();
     }
 
     @Override
@@ -123,7 +123,7 @@ final class JsonBindingImpl implements JsonBinding, JsonBindingConfigurator {
         }
         JsonByteArrayOutputStream outputStream = new JsonByteArrayOutputStream();
         serialize(outputStream, obj, type);
-        return outputStream.toString(StandardCharsets.UTF_8);
+        return outputStream.string();
     }
 
     @Override

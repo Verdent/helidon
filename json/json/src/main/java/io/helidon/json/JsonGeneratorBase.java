@@ -196,6 +196,18 @@ public abstract class JsonGeneratorBase implements JsonGenerator {
         }
     }
 
+    void writeKeyPrefix(JsonKey key, boolean leadingComma, boolean prettyPrint) {
+        if (leadingComma) {
+            ensureCapacity(1);
+            writeControlByte(Bytes.COMMA_BYTE);
+        }
+        writeKeyName(key);
+        writeControlByte(Bytes.COLON_BYTE);
+        if (prettyPrint) {
+            writeByteExact(Bytes.SPACE_BYTE);
+        }
+    }
+
     /**
      * Ensures there is enough capacity for an upcoming write operation.
      * Implementations with internal buffering can override this method.
@@ -615,11 +627,13 @@ public abstract class JsonGeneratorBase implements JsonGenerator {
         if (key == null) {
             throw new JsonException("Key cannot be null");
         }
-        beforeWrite();
-        writeKeyName(key);
-        writeControlByte(Bytes.COLON_BYTE);
         if (prettyPrint) {
-            writeByteExact(Bytes.SPACE_BYTE);
+            beforeWrite();
+            writeKeyPrefix(key, false, true);
+        } else {
+            boolean leadingComma = !first;
+            first = false;
+            writeKeyPrefix(key, leadingComma, false);
         }
         keyWritten = true;
     }

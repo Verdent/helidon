@@ -40,6 +40,7 @@ public final class JsonKey {
     private final long tail;
     private final String value;
     private final byte[] quotedUtf8;
+    private final byte[] prefixUtf8;
     private final char[] quotedChars;
 
     private JsonKey(String value) {
@@ -62,6 +63,12 @@ public final class JsonKey {
             head = frameWord(0, Long.BYTES);
             tail = frameWord(frameBytes - Long.BYTES, frameBytes);
         }
+        // A single layout supplies comma/key/colon/space variants through bounded ranges.
+        this.prefixUtf8 = new byte[quotedUtf8.length + 3];
+        prefixUtf8[0] = ',';
+        System.arraycopy(quotedUtf8, 0, prefixUtf8, 1, quotedUtf8.length);
+        prefixUtf8[prefixUtf8.length - 2] = ':';
+        prefixUtf8[prefixUtf8.length - 1] = ' ';
     }
 
     /**
@@ -106,6 +113,10 @@ public final class JsonKey {
 
     byte[] quotedUtf8() {
         return quotedUtf8;
+    }
+
+    byte[] prefixUtf8() {
+        return prefixUtf8;
     }
 
     char[] quotedChars() {

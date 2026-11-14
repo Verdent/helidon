@@ -163,6 +163,20 @@ class JsonGeneratorOutputStream extends JsonGeneratorBase {
     }
 
     @Override
+    void writeKeyPrefix(JsonKey key, boolean leadingComma, boolean prettyPrint) {
+        byte[] prefix = key.prefixUtf8();
+        int start = leadingComma ? 0 : 1;
+        int length = prefix.length - start - (prettyPrint ? 0 : 1);
+        if (length <= MAX_BUFFER_SIZE) {
+            ensureCapacity(length);
+            System.arraycopy(prefix, start, buffer, index, length);
+            index += length;
+        } else {
+            super.writeKeyPrefix(key, leadingComma, prettyPrint);
+        }
+    }
+
+    @Override
     protected void writeKeyName(JsonKey value) {
         writeBytes(value.quotedUtf8());
     }

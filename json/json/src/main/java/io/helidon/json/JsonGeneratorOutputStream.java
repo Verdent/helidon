@@ -458,6 +458,9 @@ class JsonGeneratorOutputStream extends JsonGeneratorBase {
     private void writeStringRemainder(String value, int start) {
         int asciiStart = start;
         int length = value.length();
+        if (length - start >= MAX_BUFFER_SIZE) {
+            reserveStringOutput(length - start);
+        }
         for (int i = start; i < length; i++) {
             char c = value.charAt(i);
             if (isAsciiPlain(c)) {
@@ -470,6 +473,15 @@ class JsonGeneratorOutputStream extends JsonGeneratorBase {
         writeAscii(value, asciiStart, length);
         ensureCapacity(1);
         buffer[index++] = Bytes.DOUBLE_QUOTE_BYTE;
+    }
+
+    private void reserveStringOutput(int remaining) {
+        if (outputStream instanceof JsonGenerator.CapacitySink sink) {
+            long minimum = (long) index + remaining + 1;
+            if (minimum <= Integer.MAX_VALUE) {
+                sink.reserve((int) minimum);
+            }
+        }
     }
 
     private void writeNumber(StringBuilder value) {

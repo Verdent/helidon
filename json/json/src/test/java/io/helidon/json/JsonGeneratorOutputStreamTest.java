@@ -165,7 +165,7 @@ class JsonGeneratorOutputStreamTest {
     }
 
     @Test
-    void keepsCachedBuffersAwayFromInspectingSinks() {
+    void doesNotExposeEarlierGeneratorData() {
         ByteArrayOutputStream seed = new ByteArrayOutputStream();
         try (JsonGenerator generator = JsonGenerator.create(seed)) {
             generator.write("secret".repeat(100));
@@ -182,7 +182,7 @@ class JsonGeneratorOutputStreamTest {
     }
 
     @Test
-    void doesNotRetainOversizedKeyBuffers() {
+    void keepsLargeKeyBuffersLocalToTheirGenerator() {
         ByteArrayOutputStream seed = new ByteArrayOutputStream();
         try (JsonGenerator generator = JsonGenerator.create(seed)) {
             generator.writeObjectStart().write(JsonKey.create("key".repeat(4096)), true).writeObjectEnd();
@@ -386,7 +386,7 @@ class JsonGeneratorOutputStreamTest {
         }
     }
 
-    private static final class TrackingStream extends OutputStream implements JsonGenerator.BufferSink {
+    private static final class TrackingStream extends OutputStream {
         private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         private final IOException failure = new IOException("sink failure");
         private int flushes;

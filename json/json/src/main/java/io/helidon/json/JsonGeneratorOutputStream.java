@@ -16,7 +16,6 @@
 
 package io.helidon.json;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
@@ -28,21 +27,14 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Base64;
-import java.util.concurrent.atomic.AtomicReferenceArray;
 
 import io.helidon.common.buffers.Bytes;
 
 class JsonGeneratorOutputStream extends JsonGeneratorBase {
 
-    private static final int INITIAL_BUFFER_SIZE = 128;
-    private static final int MIN_CACHED_BUFFER_SIZE = 256;
+    private static final int INITIAL_BUFFER_SIZE = 256;
     private static final int MAX_BUFFER_SIZE = 1024;
-    private static final int BUFFER_CACHE_SLOTS = 32;
-    private static final int BUFFER_CACHE_STRIDE = 16;
     private static final byte[] CLOSED_BUFFER = new byte[0];
-    private static final AtomicReferenceArray<byte[]> BUFFER_CACHE =
-            new AtomicReferenceArray<>(BUFFER_CACHE_SLOTS * BUFFER_CACHE_STRIDE);
-    private static final VarHandle BUFFER_HANDLE;
     private static final VarHandle INT_VIEW = MethodHandles.byteArrayViewVarHandle(int[].class, ByteOrder.LITTLE_ENDIAN);
     private static final byte[] DIGIT_PAIRS = ("0001020304050607080910111213141516171819"
             + "2021222324252627282930313233343536373839"
@@ -63,28 +55,18 @@ class JsonGeneratorOutputStream extends JsonGeneratorBase {
     private static final byte[] INDENT = new byte[STACK_SIZE * INDENT_SIZE];
 
     static {
-        try {
-            BUFFER_HANDLE = MethodHandles.lookup().findVarHandle(JsonGeneratorOutputStream.class, "buffer", byte[].class);
-        } catch (ReflectiveOperationException e) {
-            throw new ExceptionInInitializerError(e);
-        }
         Arrays.fill(INDENT, (byte) ' ');
     }
 
     private final OutputStream outputStream;
-    private final boolean cacheBuffers;
-    private byte[] buffer;
+    private byte[] buffer = new byte[INITIAL_BUFFER_SIZE];
     private StringBuilder numberBuffer;
-    private int bufferCacheSlot = -1;
     private int index = 0;
     private boolean closed;
 
     JsonGeneratorOutputStream(OutputStream outputStream, boolean prettyPrint) {
         super(prettyPrint);
         this.outputStream = outputStream;
-        cacheBuffers = outputStream instanceof JsonGenerator.BufferSink
-                || (outputStream != null && outputStream.getClass() == ByteArrayOutputStream.class);
-        buffer = new byte[cacheBuffers ? INITIAL_BUFFER_SIZE : MIN_CACHED_BUFFER_SIZE];
     }
 
     @Override
@@ -120,10 +102,6 @@ class JsonGeneratorOutputStream extends JsonGeneratorBase {
     protected void writeString(String value) {
         int length = value.length();
         boolean fits = length <= buffer.length - index - 2;
-        if (!fits && cacheBuffers && buffer.length < MIN_CACHED_BUFFER_SIZE && length <= MAX_BUFFER_SIZE - 2) {
-            ensureCapacity(length + 2);
-            fits = true;
-        }
         byte[] target = buffer;
         int position = index;
         if (fits) {
@@ -374,11 +352,7 @@ class JsonGeneratorOutputStream extends JsonGeneratorBase {
         if (!closed) {
             closed = true;
             byte[] completed = buffer;
-            if (cacheBuffers && completed.length >= MIN_CACHED_BUFFER_SIZE) {
-                completed = (byte[]) BUFFER_HANDLE.getAndSet(this, CLOSED_BUFFER);
-            } else {
-                buffer = CLOSED_BUFFER;
-            }
+            buffer = CLOSED_BUFFER;
             if (completed.length == 0) {
                 return;
             }
@@ -389,15 +363,6 @@ class JsonGeneratorOutputStream extends JsonGeneratorBase {
                 outputStream.flush();
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
-            } finally {
-                if (cacheBuffers && completed.length >= MIN_CACHED_BUFFER_SIZE && completed.length <= MAX_BUFFER_SIZE) {
-                    // Only sinks that cannot retain or inspect the unused array range participate in this cache.
-                    byte[] cached = BUFFER_CACHE.get(bufferCacheSlot);
-                    if (cached == null || cached.length < completed.length) {
-                        // Replacing an unleased entry may discard a buffer, but cannot affect an active generator.
-                        BUFFER_CACHE.lazySet(bufferCacheSlot, completed);
-                    }
-                }
             }
         }
     }
@@ -499,20 +464,11 @@ class JsonGeneratorOutputStream extends JsonGeneratorBase {
         if (closed) {
             throw new IllegalStateException("JSON generator is closed");
         }
-        int newLength = Math.max(buffer.length, MIN_CACHED_BUFFER_SIZE);
+        int newLength = buffer.length;
         while (newLength < requiredCapacity) {
             newLength <<= 1;
         }
-        byte[] replacement = null;
-        if (cacheBuffers && newLength <= MAX_BUFFER_SIZE) {
-            if (bufferCacheSlot == -1) {
-                bufferCacheSlot = ((int) Thread.currentThread().threadId() & (BUFFER_CACHE_SLOTS - 1)) * BUFFER_CACHE_STRIDE;
-            }
-            replacement = BUFFER_CACHE.getAndSet(bufferCacheSlot, null);
-        }
-        if (replacement == null || replacement.length < newLength) {
-            replacement = new byte[newLength];
-        }
+        byte[] replacement = new byte[newLength];
         System.arraycopy(buffer, 0, replacement, 0, index);
         buffer = replacement;
     }
@@ -536,11 +492,7 @@ class JsonGeneratorOutputStream extends JsonGeneratorBase {
         }
         while (remaining > 0) {
             if (index >= buffer.length) {
-                if (buffer.length < MIN_CACHED_BUFFER_SIZE) {
-                    growBuffer(MIN_CACHED_BUFFER_SIZE);
-                } else {
-                    writeBuffer();
-                }
+                writeBuffer();
             }
             int chunkLength = Math.min(remaining, buffer.length - index);
             value.getBytes(start, start + chunkLength, buffer, index);

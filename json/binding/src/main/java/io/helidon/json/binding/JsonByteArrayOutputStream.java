@@ -21,14 +21,12 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Objects;
 
-import io.helidon.json.JsonGenerator;
-
 /**
  * Collects one binding result. The caller discards this stream after obtaining the result,
  * so a completely filled buffer can become the returned byte array without copying.
  * Each instance belongs to one serialization operation and is not shared between threads.
  */
-final class JsonByteArrayOutputStream extends OutputStream implements JsonGenerator.CapacitySink {
+final class JsonByteArrayOutputStream extends OutputStream {
     private static final byte[] EMPTY_BYTES = new byte[0];
 
     private byte[] buffer = EMPTY_BYTES;
@@ -46,23 +44,6 @@ final class JsonByteArrayOutputStream extends OutputStream implements JsonGenera
         ensureCapacity(length);
         System.arraycopy(value, offset, buffer, count, length);
         count += length;
-    }
-
-    @Override
-    public void reserve(int additionalBytes) {
-        if (additionalBytes < 0) {
-            throw new IllegalArgumentException("Negative capacity hint");
-        }
-        int required = count + additionalBytes;
-        if (required < 0) {
-            throw new OutOfMemoryError("JSON output exceeds the maximum array size");
-        }
-        if (required > buffer.length) {
-            int capacity = required <= (1 << 30)
-                    ? 1 << (32 - Integer.numberOfLeadingZeros(required - 1))
-                    : required;
-            ensureCapacity(capacity - count);
-        }
     }
 
     byte[] bytes() {

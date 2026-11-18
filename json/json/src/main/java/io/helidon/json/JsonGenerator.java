@@ -492,22 +492,4 @@ public interface JsonGenerator extends AutoCloseable {
      */
     @Override
     void close();
-
-    /**
-     * Optional capacity planning contract for output streams.
-     * The generator may supply hints before writing large values to reduce repeated storage growth.
-     * Hints are advisory and do not promise an exact number of subsequent bytes.
-     */
-    @Api.Preview
-    interface CapacitySink {
-        /**
-         * Request capacity for additional output without changing the bytes already written or the logical output size.
-         * Implementations may ignore the hint. The requested amount includes pending generator bytes that have not yet
-         * been passed to the stream; it is relative to the bytes the stream has already received.
-         *
-         * @param additionalBytes requested additional capacity, zero or greater
-         * @throws IllegalArgumentException if the requested capacity is negative
-         */
-        void reserve(int additionalBytes);
-    }
 }

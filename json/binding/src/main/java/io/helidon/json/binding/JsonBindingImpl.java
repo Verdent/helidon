@@ -27,9 +27,12 @@ import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 import io.helidon.common.GenericType;
@@ -48,16 +51,16 @@ final class JsonBindingImpl implements JsonBinding, JsonBindingConfigurator {
     private final Map<Class<?>, JsonSerializer<?>> initialIdentitySerializers = new IdentityHashMap<>();
     private final Map<Class<?>, JsonDeserializer<?>> initialIdentityDeserializers = new IdentityHashMap<>();
     private final Map<Type, JsonSerializer<?>> initialSerializers = new HashMap<>();
-    private final Map<Type, JsonDeserializer<?>> initialDeserializers = new HashMap<>();
     private final Map<Class<?>, JsonBindingFactory<?>> bindingFactories = new IdentityHashMap<>();
 
     private final Map<Class<?>, JsonSerializer<?>> runtimeIdentitySerializers = new IdentityHashMap<>();
-    private final Map<Class<?>, JsonDeserializer<?>> runtimeIdentityDeserializers = new IdentityHashMap<>();
     private final Map<Type, JsonSerializer<?>> runtimeSerializers = new HashMap<>();
-    private final Map<Type, JsonDeserializer<?>> runtimeDeserializers = new HashMap<>();
+    private final Map<Type, JsonDeserializer<?>> readyDeserializers = new ConcurrentHashMap<>();
+    // Only the thread configuring a decoder graph may access these provisional entries.
+    private final LinkedHashMap<Type, JsonDeserializer<?>> configuringDeserializers = new LinkedHashMap<>();
 
     private final ReentrantReadWriteLock serializerLock = new ReentrantReadWriteLock();
-    private final ReentrantReadWriteLock deserializerLock = new ReentrantReadWriteLock();
+    private final ReentrantLock deserializerLock = new ReentrantLock();
 
     JsonBindingImpl(JsonBindingConfig config) {
         this.config = config;
@@ -74,14 +77,11 @@ final class JsonBindingImpl implements JsonBinding, JsonBindingConfigurator {
                 initialIdentitySerializers.putIfAbsent(type.rawType(), serializer);
             }
         }
-        // Initialize deserializers from config
-        // Similar dual storage for GenericType and raw Type
+        // Normalize generic tokens to their reflective type and keep the first registered decoder.
         for (JsonDeserializer<?> deserializer : config.deserializers()) {
             GenericType<?> type = deserializer.type();
-            initialDeserializers.putIfAbsent(type, deserializer);
-            initialDeserializers.putIfAbsent(type.type(), deserializer); // Also store by raw Type
-            if (type.isClass()) {
-                initialIdentityDeserializers.putIfAbsent(type.rawType(), deserializer);
+            if (readyDeserializers.putIfAbsent(type.type(), deserializer) == null && type.isClass()) {
+                initialIdentityDeserializers.put(type.rawType(), deserializer);
             }
         }
         // Initialize binding factories from config
@@ -344,81 +344,12 @@ final class JsonBindingImpl implements JsonBinding, JsonBindingConfigurator {
         if (deserializer != null) {
             return deserializer;
         }
-        try {
-            deserializerLock.readLock().lock();
-            deserializer = (JsonDeserializer<T>) runtimeIdentityDeserializers.get(type);
-            if (deserializer != null) {
-                return deserializer;
-            }
-        } finally {
-            deserializerLock.readLock().unlock();
-        }
-        try {
-            deserializerLock.writeLock().lock();
-            JsonBindingFactory<T> factory = (JsonBindingFactory<T>) bindingFactories.get(type);
-            if (factory == null) {
-                if (type.isArray()) {
-                    factory = (JsonBindingFactory<T>) bindingFactories.get(Array.class);
-                } else if (type.isEnum()) {
-                    factory = (JsonBindingFactory<T>) bindingFactories.get(Enum.class);
-                }
-                if (factory == null) {
-                    throw new IllegalStateException("Deserializer/Converter/BindingFactory for type "
-                                                            + type + " is not registered");
-                }
-            }
-            JsonDeserializer<T> factoryDeserializer = factory.createDeserializer(type);
-            runtimeDeserializers.putIfAbsent(type, factoryDeserializer);
-            runtimeIdentityDeserializers.putIfAbsent(type, factoryDeserializer);
-            factoryDeserializer.configure(this);
-            return factoryDeserializer;
-        } finally {
-            deserializerLock.writeLock().unlock();
-        }
+        return runtimeDeserializer(type, type, null);
     }
 
     @Override
-    @SuppressWarnings("unchecked")
     public <T> JsonDeserializer<T> deserializer(GenericType<T> type) {
-        JsonDeserializer<T> deserializer = (JsonDeserializer<T>) initialDeserializers.get(type);
-        if (deserializer != null) {
-            return deserializer;
-        }
-        try {
-            deserializerLock.readLock().lock();
-            deserializer = (JsonDeserializer<T>) runtimeDeserializers.get(type);
-            if (deserializer != null) {
-                return deserializer;
-            }
-        } finally {
-            deserializerLock.readLock().unlock();
-        }
-        try {
-            deserializerLock.writeLock().lock();
-            Class<?> rawType = type.rawType();
-            JsonBindingFactory<T> factory = (JsonBindingFactory<T>) bindingFactories.get(rawType);
-            if (factory == null) {
-                if (rawType.isArray()) {
-                    factory = (JsonBindingFactory<T>) bindingFactories.get(Array.class);
-                } else if (rawType.isEnum()) {
-                    factory = (JsonBindingFactory<T>) bindingFactories.get(Enum.class);
-                }
-                if (factory == null) {
-                    throw new IllegalStateException("Deserializer/Converter/BindingFactory for type "
-                                                            + type + " is not registered");
-                }
-            }
-            JsonDeserializer<T> factoryDeserializer = factory.createDeserializer(type);
-            runtimeDeserializers.putIfAbsent(type, factoryDeserializer);
-            runtimeDeserializers.putIfAbsent(type.type(), factoryDeserializer);
-            factoryDeserializer.configure(this);
-            if (type.isClass()) {
-                runtimeIdentityDeserializers.putIfAbsent(rawType, factoryDeserializer);
-            }
-            return factoryDeserializer;
-        } finally {
-            deserializerLock.writeLock().unlock();
-        }
+        return runtimeDeserializer(type.type(), type.rawType(), type);
     }
 
     @Override
@@ -560,6 +491,66 @@ final class JsonBindingImpl implements JsonBinding, JsonBindingConfigurator {
             return factorySerializer;
         } finally {
             serializerLock.writeLock().unlock();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private <T> JsonDeserializer<T> runtimeDeserializer(Type key, Class<?> rawType, GenericType<T> genericType) {
+        JsonDeserializer<?> ready = readyDeserializers.get(key);
+        if (ready != null) {
+            return (JsonDeserializer<T>) ready;
+        }
+
+        deserializerLock.lock();
+        try {
+            return configureDeserializer(key, rawType, genericType);
+        } finally {
+            deserializerLock.unlock();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private <T> JsonDeserializer<T> configureDeserializer(Type key, Class<?> rawType, GenericType<T> genericType) {
+        int checkpoint = configuringDeserializers.size();
+        try {
+            // Another thread may have finished this graph while we were acquiring the lock.
+            JsonDeserializer<?> ready = readyDeserializers.get(key);
+            if (ready != null) {
+                return (JsonDeserializer<T>) ready;
+            }
+            JsonDeserializer<?> recursive = configuringDeserializers.get(key);
+            if (recursive != null) {
+                return (JsonDeserializer<T>) recursive;
+            }
+            JsonBindingFactory<T> factory = (JsonBindingFactory<T>) bindingFactories.get(rawType);
+            if (factory == null) {
+                if (rawType.isArray()) {
+                    factory = (JsonBindingFactory<T>) bindingFactories.get(Array.class);
+                } else if (rawType.isEnum()) {
+                    factory = (JsonBindingFactory<T>) bindingFactories.get(Enum.class);
+                }
+                if (factory == null) {
+                    throw new IllegalStateException("Deserializer/Converter/BindingFactory for type "
+                                                            + key + " is not registered");
+                }
+            }
+            JsonDeserializer<T> decoder = genericType == null
+                    ? factory.createDeserializer((Class<T>) rawType)
+                    : factory.createDeserializer(genericType);
+            configuringDeserializers.put(key, decoder);
+            decoder.configure(this);
+            if (deserializerLock.getHoldCount() == 1) {
+                // All dependencies (including cycles) are fully configured before any become visible to readers.
+                readyDeserializers.putAll(configuringDeserializers);
+                configuringDeserializers.clear();
+            }
+            return decoder;
+        } catch (RuntimeException | Error e) {
+            // A factory may catch a nested failure and recover. Roll back only entries created in this call.
+            while (configuringDeserializers.size() > checkpoint) {
+                configuringDeserializers.pollLastEntry();
+            }
+            throw e;
         }
     }
 

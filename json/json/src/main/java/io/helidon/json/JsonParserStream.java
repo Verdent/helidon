@@ -1159,7 +1159,6 @@ final class JsonParserStream extends JsonTextParser {
         }
 
         if (exponentTooLarge
-                || wouldRoundBeforeScaling(mantissa, decimalExponent)
                 || decimalExponent >= POW10_DOUBLE_CACHE_SIZE
                 || decimalExponent <= -POW10_DOUBLE_CACHE_SIZE) {
             skipNumber();
@@ -1173,6 +1172,11 @@ final class JsonParserStream extends JsonTextParser {
             } catch (NumberFormatException ex) {
                 throw createException("Invalid number", ex);
             }
+        }
+
+        if (wouldRoundBeforeScaling(mantissa, decimalExponent)) {
+            bufferingJsonValue = false;
+            return DecimalScaling.toDouble(mantissa, decimalExponent, negative, buffer, jsonValueStart, currentIndex + 1);
         }
 
         // FAST PATH: Handle common cases ourselves

@@ -1,0 +1,64 @@
+/*
+ * Copyright (c) 2026 Oracle and/or its affiliates.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package io.helidon.json;
+
+import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
+
+import static io.helidon.json.JsonParserArray.POW10_DOUBLE_CACHE_SIZE;
+
+/**
+ * Conversion of compact, positive decimal coefficients which would lose precision before scaling.
+ */
+final class DecimalScaling {
+    private static final int MAX_EXPONENT = POW10_DOUBLE_CACHE_SIZE - 1;
+    private static final long[] MULTIPLIERS = new long[2 * MAX_EXPONENT + 1];
+    private static final int[] EXPONENTS = new int[MULTIPLIERS.length];
+
+    static {
+        for (int e = -MAX_EXPONENT; e <= MAX_EXPONENT; e++) {
+            BigInteger power = BigInteger.TEN.pow(Math.abs(e));
+            int shift = e < 0 ? -power.bitLength() - 63 : power.bitLength() - 64;
+            // Each unsigned multiplier is the floor of 10^e / 2^shift, with its top bit set.
+            MULTIPLIERS[e + MAX_EXPONENT] = (e < 0 ? BigInteger.ONE.shiftLeft(-shift).divide(power)
+                                                   : power.shiftRight(shift)).longValue();
+            EXPONENTS[e + MAX_EXPONENT] = shift;
+        }
+    }
+
+    private DecimalScaling() {
+    }
+
+    static double toDouble(long coefficient, int exponent, boolean negative, byte[] input, int start, int end) {
+        int zeros = Long.numberOfLeadingZeros(coefficient);
+        int index = exponent + MAX_EXPONENT;
+        long high = Math.unsignedMultiplyHigh(coefficient << zeros, MULTIPLIERS[index]);
+        // Both factors are normalized. The high word has 63 or 64 significant bits; retain 53.
+        int discarded = high < 0 ? 11 : 10;
+        int midpoint = 1 << (discarded - 1);
+        int remainder = (int) high & ((1 << discarded) - 1);
+        // Truncating the multiplier and product puts the exact scaled high word in [high, high + 2).
+        // If that interval touches the rounding midpoint, delegate ties and near-ties to the JDK.
+        if (remainder == midpoint || remainder == midpoint - 1) {
+            return Double.parseDouble(new String(input, start, end - start, StandardCharsets.US_ASCII));
+        }
+        long significand = (high >>> discarded) + (remainder > midpoint ? 1 : 0);
+        int binaryExponent = EXPONENTS[index] + Long.SIZE - zeros + discarded;
+        double value = Math.scalb((double) significand, binaryExponent);
+        return negative ? -value : value;
+    }
+}

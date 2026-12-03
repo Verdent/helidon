@@ -738,6 +738,11 @@ class JsonParserArray extends JsonTextParser {
         }
         long coefficient = digit;
         int i = first + 1;
+        int block;
+        while (bufferLength - i >= Long.BYTES && (block = parseEightDigits(i)) >= 0) {
+            coefficient = coefficient * EIGHT_DIGITS + block;
+            i += Long.BYTES;
+        }
         while (i < bufferLength && (digit = buffer[i] - '0') >= 0 && digit <= 9) {
             coefficient = coefficient * 10 + digit;
             i++;
@@ -746,6 +751,10 @@ class JsonParserArray extends JsonTextParser {
         int fractionDigits = 0;
         if (i < bufferLength && buffer[i] == '.') {
             int fractionStart = ++i;
+            while (bufferLength - i >= Long.BYTES && (block = parseEightDigits(i)) >= 0) {
+                coefficient = coefficient * EIGHT_DIGITS + block;
+                i += Long.BYTES;
+            }
             while (i < bufferLength && (digit = buffer[i] - '0') >= 0 && digit <= 9) {
                 coefficient = coefficient * 10 + digit;
                 i++;
@@ -799,9 +808,11 @@ class JsonParserArray extends JsonTextParser {
         if (coefficient == 0) {
             return negative ? -0.0 : 0.0;
         }
-        if (coefficient < 0 || exponent <= -POW10_DOUBLE_CACHE_SIZE || exponent >= POW10_DOUBLE_CACHE_SIZE
-                || wouldRoundBeforeScaling(coefficient, (int) exponent)) {
+        if (coefficient < 0 || exponent <= -POW10_DOUBLE_CACHE_SIZE || exponent >= POW10_DOUBLE_CACHE_SIZE) {
             return Double.parseDouble(new String(buffer, start, end - start, StandardCharsets.US_ASCII));
+        }
+        if (wouldRoundBeforeScaling(coefficient, (int) exponent)) {
+            return DecimalScaling.toDouble(coefficient, (int) exponent, negative, buffer, start, end);
         }
         double value = coefficient;
         if (exponent < 0) {

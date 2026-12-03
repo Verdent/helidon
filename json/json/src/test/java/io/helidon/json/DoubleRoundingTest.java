@@ -27,6 +27,23 @@ import static org.hamcrest.MatcherAssert.assertThat;
 class DoubleRoundingTest {
     @ParameterizedTest
     @EnumSource(ParserMethod.class)
+    void compactCoefficientsNearRoundingMidpoints(ParserMethod method) {
+        for (String token : List.of("21991612297273051e-16", "55082596671741757e-16", "9630033307075479e-16",
+                                    "40999643114248161e-16", "36614097034378235e21", "44695142646173689e21",
+                                    "35792856096248193e21", "19316144014667995e21")) {
+            for (String sign : List.of("", "-")) {
+                String value = sign + token;
+                var parser = method.createParser("[" + value + ",1]");
+                parser.nextToken();
+                assertThat(value, Double.doubleToRawLongBits(parser.readDouble()),
+                           is(Double.doubleToRawLongBits(Double.parseDouble(value))));
+                assertThat(parser.nextToken(), is((byte) ','));
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(ParserMethod.class)
     void matchesJdkRoundingAtBoundaries(ParserMethod method) {
         for (String token : List.of("3.6942359028455404", "9.951558494902323",
                                     "9007199254740991e-1", "9007199254740992e-1", "9007199254740993e-1",

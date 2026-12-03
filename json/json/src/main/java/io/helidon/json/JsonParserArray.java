@@ -891,6 +891,7 @@ class JsonParserArray extends JsonTextParser {
         }
 
         if (exponentTooLarge
+                || wouldRoundBeforeScaling(mantissa, decimalExponent)
                 || decimalExponent >= POW10_DOUBLE_CACHE_SIZE
                 || decimalExponent <= -POW10_DOUBLE_CACHE_SIZE) {
             skipNumber();

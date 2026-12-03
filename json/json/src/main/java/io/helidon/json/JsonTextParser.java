@@ -46,7 +46,15 @@ abstract class JsonTextParser extends JsonParserBase {
     private static final long ONES = 0x0101010101010101L;
     private static final long HIGH_BITS = 0x8080808080808080L;
 
+    private static final long MAX_EXACT_DOUBLE_INTEGER = 1L << 53;
+
     private boolean expectLowSurrogate;
+
+    static boolean wouldRoundBeforeScaling(long coefficient, int decimalExponent) {
+        // With no scaling, conversion to double already performs the single rounding we need.
+        // Above 2^53 some coefficients still convert exactly; only those losing bits need a fallback.
+        return decimalExponent != 0 && coefficient > MAX_EXACT_DOUBLE_INTEGER && (long) (double) coefficient != coefficient;
+    }
 
     static boolean isNumberStart(byte b) {
         return (b >= '0' && b <= '9') || b == '-';

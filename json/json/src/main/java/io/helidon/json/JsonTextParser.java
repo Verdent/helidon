@@ -67,6 +67,21 @@ abstract class JsonTextParser extends JsonParserBase {
                 | ((word ^ 0x5c5c5c5c5c5c5c5cL) - ONES)) & HIGH_BITS;
     }
 
+    // Each successive group of three little-endian bytes must contain a UTF-8 lead and two continuations.
+    // E0 and ED have additional second-byte bounds and stay with the single-code-point decoder.
+    static long threeBytePair(long word) {
+        if ((word & 0x0000c0c0f0c0c0f0L) != 0x00008080e08080e0L) {
+            return -1;
+        }
+        int first = (int) word & 0xff;
+        int second = (int) (word >>> 24) & 0xff;
+        if (first == 0xe0 || first == 0xed || second == 0xe0 || second == 0xed) {
+            return -1;
+        }
+        // Keep the two decoded UTF-16 code units 24 bits apart, as in the input word.
+        return ((word & 0x0f00000fL) << 12) | (((word >>> 8) & 0x3f00003fL) << 6) | ((word >>> 16) & 0x3f00003fL);
+    }
+
     static int nextStringEvent(byte[] input, int position, int limit) {
         position = nextPlainStringEvent(input, position, limit);
         while (position < limit) {
@@ -551,21 +566,6 @@ abstract class JsonTextParser extends JsonParserBase {
         }
         return first <= 0xf4 && (bytes & 0xc0c0c000) == 0x80808000
                 && (first != 0xf0 || second >= 0x90) && (first != 0xf4 || second < 0x90) ? 4 : 0;
-    }
-
-    // Each successive group of three little-endian bytes must contain a UTF-8 lead and two continuations.
-    // E0 and ED have additional second-byte bounds and stay with the single-code-point decoder.
-    private static long threeBytePair(long word) {
-        if ((word & 0x0000c0c0f0c0c0f0L) != 0x00008080e08080e0L) {
-            return -1;
-        }
-        int first = (int) word & 0xff;
-        int second = (int) (word >>> 24) & 0xff;
-        if (first == 0xe0 || first == 0xed || second == 0xe0 || second == 0xed) {
-            return -1;
-        }
-        // Keep the two decoded UTF-16 code units 24 bits apart, as in the input word.
-        return ((word & 0x0f00000fL) << 12) | (((word >>> 8) & 0x3f00003fL) << 6) | ((word >>> 16) & 0x3f00003fL);
     }
 
     private void requireDigit(byte b) {

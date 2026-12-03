@@ -143,7 +143,7 @@ final class StringMatcherGenerator {
                     method.addParameter(TypeNames.PRIMITIVE_LONG, "second");
                 }
                 if (prefix != null) {
-                    prefix.emit(method);
+                    prefix.emit(method, owner, fieldName + "_TRANSITIONS");
                 } else if (positional.isEmpty()) {
                     emitAscii(method, ascii, owner, fieldName + "_TRANSITIONS", selector);
                 } else {
@@ -522,12 +522,42 @@ final class StringMatcherGenerator {
             return new PrefixSwitch(bytes, values);
         }
 
-        void emit(Method.Builder method) {
+        void emit(Method.Builder method, ClassBase.Builder<?, ?> owner, String tableName) {
             String prefix = bytes == Integer.BYTES ? "(int) first" : "(int) first & " + ((1 << (bytes * Byte.SIZE)) - 1);
+            if (values.size() >= 6 && emitPrefixTable(method, owner, tableName, prefix)) {
+                return;
+            }
             method.addContentLine("return switch (" + prefix + ") {");
             values.forEach((word, target) -> method.addContentLine("case 0x" + Integer.toHexString(word)
                                                                            + " -> " + target + ";"));
             method.addContentLine("default -> -1;").addContent("}").addContentLine(";");
+        }
+
+        private boolean emitPrefixTable(Method.Builder method, ClassBase.Builder<?, ?> owner, String tableName, String prefix) {
+            int size = Integer.highestOneBit(values.size() - 1) * 4;
+            int shift = Integer.SIZE - Integer.numberOfTrailingZeros(size);
+            int[] routes = new int[size];
+            // Try a bounded sequence of odd multipliers. The parser verifies the full literal on every hit.
+            for (int attempt = 0; attempt < 64; attempt++) {
+                int multiplier = 0x9e3779b9 * (2 * attempt + 1);
+                Arrays.fill(routes, -1);
+                boolean unique = true;
+                for (var entry : values.entrySet()) {
+                    int slot = (entry.getKey() * multiplier) >>> shift;
+                    if (routes[slot] >= 0) {
+                        unique = false;
+                        break;
+                    }
+                    routes[slot] = entry.getValue();
+                }
+                if (unique) {
+                    addTable(owner, tableName, routes);
+                    method.addContentLine("return " + tableName + "[((" + prefix + ") * 0x"
+                                                  + Integer.toHexString(multiplier) + ") >>> " + shift + "];");
+                    return true;
+                }
+            }
+            return false;
         }
     }
 

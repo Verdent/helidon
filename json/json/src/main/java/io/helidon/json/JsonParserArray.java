@@ -393,6 +393,8 @@ class JsonParserArray extends JsonTextParser {
                     throw createException("Unescaped control character not allowed in string", b);
                 }
                 stringBuffer[stringBuffIndex++] = (char) b;
+            } else if ((b & 0xf0) == 0xe0) {
+                stringBuffIndex = decodeUtf8Run(stringBuffIndex, b);
             } else {
                 // Decode UTF-8 multibyte sequence starting with this byte
                 stringBuffIndex = decodeUtf8(stringBuffIndex, b);
@@ -402,6 +404,27 @@ class JsonParserArray extends JsonTextParser {
             }
         }
         throw createException("End of the string expected. Incomplete JSON");
+    }
+
+    private int decodeUtf8Run(int position, byte first) {
+        int index = currentIndex;
+        int lastWord = bufferLength - Long.BYTES;
+        int lastPair = stringBufferLength - 2;
+        while (index <= lastWord && position <= lastPair) {
+            long pair = threeBytePair(word(buffer, index));
+            if (pair < 0) {
+                break;
+            }
+            stringBuffer[position++] = (char) pair;
+            stringBuffer[position++] = (char) (pair >>> 24);
+            index += 6;
+        }
+        if (index == currentIndex) {
+            return decodeUtf8(position, first);
+        }
+        // The enclosing string loop advances past the last consumed byte.
+        currentIndex = index - 1;
+        return position;
     }
 
     private static long stringStopMask(long word) {

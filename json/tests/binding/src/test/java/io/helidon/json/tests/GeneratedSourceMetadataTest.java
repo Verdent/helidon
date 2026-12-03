@@ -623,8 +623,7 @@ class GeneratedSourceMetadataTest {
         assertThat(matcher, containsString("JsonStringMatcher.ascii("));
         assertThat(different, containsString("JsonStringMatcher.ascii("));
         assertThat(different, containsString("matchPropertyNameAscii(long first)"));
-        assertThat(different, containsString("switch ((int) first & 16777215)"));
-        assertThat(different, containsString("case 0x226469 -> 0;"));
+        assertThat(different, containsString("return PROPERTY_NAMES_TRANSITIONS[(((int) first & 16777215) * "));
         assertThat(singleByte, containsString("return PROPERTY_NAMES_TRANSITIONS["));
         assertThat(shared, not(containsString("switch ((int) first & 16777215)")));
         assertThat(shared, containsString("matchPropertyNameAscii(long first, long second)"));

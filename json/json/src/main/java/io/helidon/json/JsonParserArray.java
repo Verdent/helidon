@@ -339,7 +339,7 @@ class JsonParserArray extends JsonTextParser {
             currentIndex = stop;
             return copyLatin1String(buffer, stringStart, stop - stringStart);
         }
-        return readStringDecoded();
+        return readStringDecoded(stringStart, stop);
     }
 
     private String readStringLongTail(byte[] bytes, int stringStart, int offset, int wordEnd) {
@@ -357,46 +357,31 @@ class JsonParserArray extends JsonTextParser {
                 return copyLatin1String(buffer, stringStart, offset - stringStart);
             }
             if (b == '\\' || b < 0x20) {
-                return readStringDecoded();
+                return readStringDecoded(stringStart, offset);
             }
             offset++;
         }
-        return readStringDecoded();
+        currentIndex = offset;
+        throw createException("End of the string expected. Incomplete JSON");
     }
 
-    private String readStringDecoded() {
-        ensureStringBuffer();
+    private String readStringDecoded(int stringStart, int stop) {
+        int stringBuffIndex = stop - stringStart;
+        if (stringBuffIndex >= stringBufferLength) {
+            // Reserve room for the first decoded character using the usual geometric growth.
+            stringBufferLength = (int) Math.min(Integer.MAX_VALUE, Long.highestOneBit(stringBuffIndex) * 2);
+            stringBuffer = new char[stringBufferLength];
+        } else {
+            ensureStringBuffer();
+        }
+        // The scanner already established that this prefix is plain, valid ASCII.
+        for (int i = 0; i < stringBuffIndex; i++) {
+            stringBuffer[i] = (char) buffer[stringStart + i];
+        }
+
         expectLowSurrogate(false);
-        int index = ++currentIndex;
-        int readableBytes = bufferLength - currentIndex;
-        int firstRun = Math.min(stringBufferLength, readableBytes);
-        byte b;
-        int stringBuffIndex = 0;
-        for (; stringBuffIndex < firstRun; stringBuffIndex++) {
-            b = this.buffer[index++];
-            if (b == '"') {
-                currentIndex = --index;
-                return new String(stringBuffer, 0, stringBuffIndex);
-            } else if ((b ^ '\\') < 1) { //Either \ or UTF-8 byte detected
-                //Either escaped sequence or multibyte detected
-                currentIndex = --index;
-                break;
-            } else if (b < 0x20) {
-                currentIndex = index;
-                throw createException("Unescaped control character not allowed in string", b);
-            }
-            stringBuffer[stringBuffIndex] = (char) b;
-        }
-        if (stringBuffIndex == firstRun) {
-            currentIndex = index;
-        }
-
-        if (stringBuffIndex == stringBufferLength) {
-            increaseStringBuffer();
-        }
-
-        for (; currentIndex < bufferLength; currentIndex++) {
-            b = buffer[currentIndex];
+        for (currentIndex = stop; currentIndex < bufferLength; currentIndex++) {
+            byte b = buffer[currentIndex];
             if (b == '\\') {
                 stringBuffer[stringBuffIndex++] = processEscapedSequence();
             } else if (expectsLowSurrogate()) {
@@ -405,7 +390,6 @@ class JsonParserArray extends JsonTextParser {
                 return new String(stringBuffer, 0, stringBuffIndex);
             } else if (b >= 0) {
                 if (b < 0x20) {
-                    currentIndex = index;
                     throw createException("Unescaped control character not allowed in string", b);
                 }
                 stringBuffer[stringBuffIndex++] = (char) b;

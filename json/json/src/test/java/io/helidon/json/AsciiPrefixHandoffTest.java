@@ -47,6 +47,21 @@ class AsciiPrefixHandoffTest {
     }
 
     @Test
+    void resumesAtSpecialCharactersAfterEscapedAsciiRuns() {
+        for (int length : List.of(0, 1, 7, 8, 15, 63, 64, 65, 128, 513)) {
+            String run = "A".repeat(length);
+            String literal = "\"\\n" + run + "\\t" + run + "é水😀\",1";
+            var parser = JsonParser.create(literal);
+            assertThat(parser.readString(), is("\n" + run + "\t" + run + "é水😀"));
+            assertThat(parser.nextToken(), is((byte) ','));
+            byte[] truncated = literal.getBytes(StandardCharsets.UTF_8);
+            assertThrows(JsonException.class, () -> JsonParser.create(truncated, 0, length + 3).readString());
+            assertThrows(JsonException.class, () -> JsonParser.create("\"\\n" + run + "\t\"").readString());
+        }
+        assertThrows(JsonException.class, () -> JsonParser.create("\"\\uD800abcdefgh\"").readString());
+    }
+
+    @Test
     void rejectsMalformedInputAtOrAfterTheHandoff() {
         String prefix = "\"" + "a".repeat(72);
         for (String end : List.of("", "\n\"", "\\q\"", "\\uD800x\"", "é\\q\"")) {

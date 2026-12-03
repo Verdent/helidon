@@ -385,6 +385,9 @@ class JsonParserArray extends JsonTextParser {
             byte b = buffer[currentIndex];
             if (b == '\\') {
                 stringBuffer[stringBuffIndex++] = processEscapedSequence();
+                if (!expectsLowSurrogate()) {
+                    stringBuffIndex = copyPlainStringSuffix(stringBuffIndex);
+                }
             } else if (expectsLowSurrogate()) {
                 throw createException("Low surrogate must follow the high surrogate.", b);
             } else if (b == '"') {
@@ -405,6 +408,21 @@ class JsonParserArray extends JsonTextParser {
             }
         }
         throw createException("End of the string expected. Incomplete JSON");
+    }
+
+    private int copyPlainStringSuffix(int position) {
+        int start = currentIndex + 1;
+        int stop = nextPlainStringEvent(buffer, start, bufferLength);
+        int length = stop - start;
+        if (length > stringBufferLength - position) {
+            int doubled = (int) Math.min(Integer.MAX_VALUE, 2L * stringBufferLength);
+            increaseStringBuffer(Math.max(doubled, position + length));
+        }
+        for (int i = 0; i < length; i++) {
+            stringBuffer[position + i] = (char) buffer[start + i];
+        }
+        currentIndex = stop - 1;
+        return position + length;
     }
 
     private int decodeUtf8Run(int position, byte first) {

@@ -542,7 +542,7 @@ abstract class JsonTextParser extends JsonParserBase {
         return bytes;
     }
 
-    private static int nextPlainStringEvent(byte[] input, int position, int limit) {
+    static int nextPlainStringEvent(byte[] input, int position, int limit) {
         while (limit - position >= Long.BYTES) {
             long special = events(word(input, position));
             if (special != 0) {

@@ -42,6 +42,10 @@ class PrimitiveDoubleConverter implements JsonConverter<Double> {
 
     @Override
     public Double deserialize(JsonParser parser) {
+        return deserializeDouble(parser);
+    }
+
+    double deserializeDouble(JsonParser parser) {
         byte lastByte = parser.currentByte();
         if (lastByte == '\"') {
             parser.nextToken();

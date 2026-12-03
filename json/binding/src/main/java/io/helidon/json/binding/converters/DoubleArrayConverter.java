@@ -59,7 +59,11 @@ class DoubleArrayConverter implements JsonConverter<double[]> {
         if (lastByte == ']') {
             return emptyArray;
         }
-        array[index++] = Deserializers.deserialize(parser, deserializer);
+        JsonDeserializer<Double> deserializer = this.deserializer;
+        PrimitiveDoubleConverter primitive = deserializer.getClass() == PrimitiveDoubleConverter.class
+                ? (PrimitiveDoubleConverter) deserializer
+                : null;
+        array[index++] = deserializeElement(parser, deserializer, primitive);
         lastByte = parser.nextToken();
         while (lastByte == ',') {
             if (index == array.length) {
@@ -68,7 +72,7 @@ class DoubleArrayConverter implements JsonConverter<double[]> {
                 array = tmp;
             }
             parser.nextToken();
-            array[index++] = Deserializers.deserialize(parser, deserializer);
+            array[index++] = deserializeElement(parser, deserializer, primitive);
             lastByte = parser.nextToken();
         }
         if (lastByte != ']') {
@@ -91,5 +95,17 @@ class DoubleArrayConverter implements JsonConverter<double[]> {
     @Override
     public GenericType<double[]> type() {
         return TYPE;
+    }
+
+    private static double deserializeElement(JsonParser parser,
+                                             JsonDeserializer<Double> deserializer,
+                                             PrimitiveDoubleConverter primitive) {
+        if (primitive == null) {
+            return Deserializers.deserialize(parser, deserializer);
+        }
+        if (parser.checkNull()) {
+            return primitive.deserializeNull();
+        }
+        return primitive.deserializeDouble(parser);
     }
 }

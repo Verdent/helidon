@@ -177,6 +177,40 @@ public class ArrayTest {
         assertThat(deserialized, is(new long[] {101, -1, 102, 103, 104, 105, 106}));
     }
 
+    @ParameterizedTest
+    @EnumSource(BindingMethod.class)
+    void doubleArrayUsesConfiguredElementReader(BindingMethod method) {
+        JsonBinding custom = JsonBinding.builder().addDeserializer(new JsonDeserializer<Double>() {
+            @Override
+            public Double deserialize(JsonParser parser) {
+                return parser.readDouble() + 10;
+            }
+
+            @Override
+            public Double deserializeNull() {
+                return -5.0;
+            }
+
+            @Override
+            public GenericType<Double> type() {
+                return GenericType.create(double.class);
+            }
+        }).build();
+        assertThat(method.deserialize(custom, "[0.25, null, 2,3,4,5]", double[].class),
+                   is(new double[] {10.25, -5, 12, 13, 14, 15}));
+        assertThat(method.deserialize(jsonBinding, "[\"-0.0\", null, 3.6942359028455404, \"1.25e2\", 4,5]", double[].class),
+                   is(new double[] {-0.0, 0, Double.parseDouble("3.6942359028455404"), 125, 4, 5}));
+        assertThrows(JsonException.class, () -> method.deserialize(jsonBinding, "[\"1.2x\"]", double[].class));
+    }
+
+    @Test
+    void doubleArraySmile() {
+        Double[] values = {-0.0, 3.25, null, Double.MIN_VALUE, Double.MAX_VALUE};
+        byte[] binary = SmileBindingSupport.serializeSmile(jsonBinding, values);
+        assertThat(SmileBindingSupport.deserializeSmile(jsonBinding, binary, double[].class),
+                   is(new double[] {-0.0, 3.25, 0, Double.MIN_VALUE, Double.MAX_VALUE}));
+    }
+
     @Test
     public void testLongArraySmile() {
         Long[] values = {Long.MIN_VALUE, -1L, 0L, null, 1L, Long.MAX_VALUE};

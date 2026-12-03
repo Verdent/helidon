@@ -723,197 +723,105 @@ class JsonParserArray extends JsonTextParser {
     }
 
     @Override
-    @SuppressWarnings("checkstyle:MethodLength")
     public double readDouble() {
-        if (currentByte() == '"') {
+        int start = currentIndex;
+        if (buffer[start] == '"') {
             return readQuotedSpecialDouble();
         }
-
-        int start = currentIndex;
-        int i = start;
-
-        // Check for sign
-        boolean negative = false;
-        byte b = buffer[i];
-        if (b == '-') {
-            negative = true;
+        int first = buffer[start] == '-' ? start + 1 : start;
+        if (first == bufferLength) {
+            throw createException("Missing digits after sign");
+        }
+        int digit = buffer[first] - '0';
+        if (digit < 0 || digit > 9) {
+            return readUnquotedSpecialDouble(start, first);
+        }
+        long coefficient = digit;
+        int i = first + 1;
+        while (i < bufferLength && (digit = buffer[i] - '0') >= 0 && digit <= 9) {
+            coefficient = coefficient * 10 + digit;
             i++;
         }
-        // Check for special values (NaN, Infinity)
-        b = buffer[i];
-        if (b == 'N') {
-            if (i + 2 <= bufferLength && buffer[i + 1] == 'a' && buffer[i + 2] == 'N') {
-                currentIndex = i + 2;
-                return Double.NaN;
-            }
-            throw createException("Invalid double number");
-        } else if (b == 'I' || b == 'i') {
-            if (i + 7 <= bufferLength
-                    && buffer[i + 1] == 'n'
-                    && buffer[i + 2] == 'f'
-                    && buffer[i + 3] == 'i'
-                    && buffer[i + 4] == 'n'
-                    && buffer[i + 5] == 'i'
-                    && buffer[i + 6] == 't'
-                    && buffer[i + 7] == 'y') {
-                currentIndex = i + 7;
-                return negative ? Double.NEGATIVE_INFINITY : Double.POSITIVE_INFINITY;
-            }
-            throw createException("Invalid double number");
-        } else if (b < '0' || b > '9') {
-            throw createException("Invalid double number");
-        }
-
-        // Parse mantissa
-        long mantissa = 0;
-        int digitsBeforeDecimal = 0;
-        int significantDigits = 0;
-        int leadingZerosAfterDecimal = 0;
-        boolean hasDecimal = false;
-        boolean foundNonZero = false;
-        boolean delegateToJava = false;
-        boolean hasFractionDigits = false;
-
-        // Parse all digits
-        while (i < bufferLength) {
-            b = buffer[i];
-            int digit = WHOLE_NUMBER_PARTS[b & 0xFF];
-            if (digit > -1) {
-                if (hasDecimal) {
-                    hasFractionDigits = true;
-                    // After decimal point
-                    if (!foundNonZero && digit == 0) {
-                        leadingZerosAfterDecimal++;
-                    } else {
-                        foundNonZero = true;
-                        if (significantDigits < 17) {
-                            mantissa = mantissa * 10 + digit;
-                            significantDigits++;
-                        } else {
-                            delegateToJava = true;
-                            break;
-                        }
-                    }
-                } else {
-                    // Before decimal point
-                    if (digit != 0 || foundNonZero) {
-                        foundNonZero = true;
-                        digitsBeforeDecimal++;
-                        if (significantDigits < 17) {
-                            mantissa = mantissa * 10 + digit;
-                            significantDigits++;
-                        } else {
-                            delegateToJava = true;
-                            break;
-                        }
-                    }
-                }
+        int digits = i - first;
+        int fractionDigits = 0;
+        if (i < bufferLength && buffer[i] == '.') {
+            int fractionStart = ++i;
+            while (i < bufferLength && (digit = buffer[i] - '0') >= 0 && digit <= 9) {
+                coefficient = coefficient * 10 + digit;
                 i++;
-            } else if (b == '.') {
-                if (hasDecimal) {
-                    currentIndex = i;
-                    throw createException("Multiple decimal separators detected");
-                }
-                hasDecimal = true;
-                i++;
-            } else {
+            }
+            fractionDigits = i - fractionStart;
+            if (fractionDigits == 0) {
                 currentIndex = i - 1;
-                break;
+                throw createException("Expected a digit after the decimal point");
             }
+            digits += fractionDigits;
         }
-        if (delegateToJava) {
-            currentIndex = i;
-            skipNumber();
-            return Double.parseDouble(new String(buffer, start, currentIndex - start + 1, StandardCharsets.UTF_8));
-        } else if (hasDecimal && !hasFractionDigits) {
-            currentIndex = i;
-            throw createException("Parsed Number is not having any fraction digits after the separator");
+        // Up to 18 digits fit in a signed long. For longer inputs only the original bytes are used.
+        if (digits > 18) {
+            coefficient = -1;
         }
+        if (i < bufferLength && (buffer[i] == 'e' || buffer[i] == 'E')) {
+            return readDoubleExponent(start, i + 1, coefficient, fractionDigits);
+        }
+        return finishDouble(start, i, coefficient, -fractionDigits);
+    }
 
-        // Calculate the base decimal exponent
-        int decimalExponent = 0;
-        boolean exponentTooLarge = false;
-        if (digitsBeforeDecimal > 0) {
-            // 123.456 -> mantissa=123456, digitsBeforeDecimal=3, significantDigits=6 -> Base exponent -3
-            decimalExponent = digitsBeforeDecimal - significantDigits;
-        } else if (hasDecimal && foundNonZero) {
-            // 0.00123 -> mantissa=123, leadingZerosAfterDecimal=2, significantDigits=3 -> Base exponent -5
-            decimalExponent = -(leadingZerosAfterDecimal + significantDigits);
-        }
-
-        // Parse explicit exponent
-        int explicitExp = 0;
-        b = i < bufferLength ? buffer[i] : -1;
-        if (b == 'e' || b == 'E') {
+    private double readDoubleExponent(int start, int i, long coefficient, int fractionDigits) {
+        boolean negative = i < bufferLength && buffer[i] == '-';
+        if (negative || (i < bufferLength && buffer[i] == '+')) {
             i++;
-            boolean expNegative = false;
-            if (i < bufferLength) {
-                if (buffer[i] == '-') {
-                    expNegative = true;
-                    i++;
-                } else if (buffer[i] == '+') {
-                    i++;
-                }
-            } else {
-                currentIndex = i - 1;
-                throw createException("Missing exponent value");
-            }
-
-            int digit = -1;
-            boolean foundExponentValue = false;
-            while (i < bufferLength && (digit = WHOLE_NUMBER_PARTS[buffer[i] & 0xFF]) > -1) {
-                if (!exponentTooLarge) {
-                    explicitExp = explicitExp * 10 + digit;
-                    exponentTooLarge = explicitExp > 1000;
-                }
-                i++;
-                foundExponentValue = true;
-            }
-            currentIndex = i - 1;
-            if (!foundExponentValue) {
-                throw createException("Exponent did not have a value specified");
-            }
-            if (digit < 0) {
-                b = buffer[i];
-                if (b == 'e' || b == 'E' || b == '.') {
-                    throw createException("Duplicit exponent or decimal point detected");
-                }
-            }
-            decimalExponent += expNegative ? -explicitExp : explicitExp;
         }
-        if (currentIndex == start) {
-            currentIndex = i - 1;
+        int firstDigit = i;
+        int exponent = 0;
+        int digit;
+        while (i < bufferLength && (digit = buffer[i] - '0') >= 0 && digit <= 9) {
+            // A bounded coefficient has at most 18 fractional digits; larger coefficients already use the JDK.
+            if (exponent <= 1000) {
+                exponent = exponent * 10 + digit;
+            }
+            i++;
         }
+        if (i == firstDigit) {
+            currentIndex = i - 1;
+            throw createException("Expected a digit in the exponent");
+        }
+        long scale = (negative ? -exponent : exponent) - (long) fractionDigits;
+        return finishDouble(start, i, coefficient, scale);
+    }
 
-        // Handle zero
-        if (mantissa == 0) {
+    private double finishDouble(int start, int end, long coefficient, long exponent) {
+        currentIndex = end - 1;
+        if (end < bufferLength && VALID_NUMBER_PARTS[buffer[end] & 0xff]) {
+            throw createException("Unexpected character in double", buffer[end]);
+        }
+        boolean negative = buffer[start] == '-';
+        if (coefficient == 0) {
             return negative ? -0.0 : 0.0;
         }
-
-        if (exponentTooLarge
-                || wouldRoundBeforeScaling(mantissa, decimalExponent)
-                || decimalExponent >= POW10_DOUBLE_CACHE_SIZE
-                || decimalExponent <= -POW10_DOUBLE_CACHE_SIZE) {
-            skipNumber();
-            // Delegate to Java for exact result
-            try {
-                return Double.parseDouble(new String(buffer, start, currentIndex - start + 1, StandardCharsets.UTF_8));
-            } catch (NumberFormatException ex) {
-                throw createException("Invalid number", ex);
-            }
+        if (coefficient < 0 || exponent <= -POW10_DOUBLE_CACHE_SIZE || exponent >= POW10_DOUBLE_CACHE_SIZE
+                || wouldRoundBeforeScaling(coefficient, (int) exponent)) {
+            return Double.parseDouble(new String(buffer, start, end - start, StandardCharsets.US_ASCII));
         }
-
-        // FAST PATH: Handle common cases ourselves
-        double result = mantissa;
-
-        // Apply exponent using lookup table
-        if (decimalExponent > 0) {
-            result *= POW10_DOUBLE_CACHE[decimalExponent];
-        } else if (decimalExponent < 0) {
-            result /= POW10_DOUBLE_CACHE[-decimalExponent];
+        double value = coefficient;
+        if (exponent < 0) {
+            value /= POW10_DOUBLE_CACHE[(int) -exponent];
+        } else if (exponent > 0) {
+            value *= POW10_DOUBLE_CACHE[(int) exponent];
         }
+        return negative ? -value : value;
+    }
 
-        return negative ? -result : result;
+    private double readUnquotedSpecialDouble(int start, int first) {
+        if (bufferLength - first >= 3 && buffer[first] == 'N' && buffer[first + 1] == 'a' && buffer[first + 2] == 'N') {
+            currentIndex = first + 2;
+            return Double.NaN;
+        }
+        if (bufferLength - first >= 8 && matchesInfinity(first)) {
+            currentIndex = first + 7;
+            return first == start ? Double.POSITIVE_INFINITY : Double.NEGATIVE_INFINITY;
+        }
+        throw createException("Invalid double number");
     }
 
     private double readQuotedSpecialDouble() {

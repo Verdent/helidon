@@ -16,15 +16,50 @@
 
 package io.helidon.json;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class DoubleRoundingTest {
+    @Test
+    void consumesOnlyFractionDigitsBeforeTheNextToken() {
+        String digits = "093184720165392804761052";
+        for (int length = 1; length <= digits.length(); length++) {
+            for (String exponent : List.of("", "e-2", "E+3")) {
+                String value = "-1." + digits.substring(0, length) + exponent;
+                long expected = Double.doubleToRawLongBits(Double.parseDouble(value));
+                // The bytes after the comma allow a whole-word read even at the last fractional digit.
+                var parser = JsonParser.create("[" + value + ",987654321]");
+                parser.nextToken();
+                assertThat(value, Double.doubleToRawLongBits(parser.readDouble()), is(expected));
+                assertThat(parser.nextToken(), is((byte) ','));
+                parser.nextToken();
+                assertThat(parser.readInt(), is(987654321));
+
+                byte[] padded = ("xx" + value + "987654321").getBytes(StandardCharsets.US_ASCII);
+                var slice = JsonParser.create(padded, 2, value.length());
+                assertThat(value, Double.doubleToRawLongBits(slice.readDouble()), is(expected));
+                assertThat(slice.hasNext(), is(false));
+            }
+        }
+    }
+
+    @Test
+    void rejectsMalformedFractionsAndExponentsAtBlockBoundaries() {
+        for (String token : List.of("1.", "1.e2", "1.1234567.8", "1.12345678.9", "1.123456789e+")) {
+            var parser = JsonParser.create("[" + token + ",987654321]");
+            parser.nextToken();
+            assertThrows(JsonException.class, parser::readDouble);
+        }
+    }
+
     @ParameterizedTest
     @EnumSource(ParserMethod.class)
     void compactCoefficientsNearRoundingMidpoints(ParserMethod method) {

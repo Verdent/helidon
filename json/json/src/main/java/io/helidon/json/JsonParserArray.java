@@ -41,6 +41,7 @@ class JsonParserArray extends JsonTextParser {
     private static final long ASCII_ZEROES = 0x3030303030303030L;
     private static final long ASCII_NINES = 0x3939393939393939L;
     private static final long EIGHT_DIGITS = 100_000_000L;
+    private static final int[] POWERS_OF_TEN = {1, 10, 100, 1_000, 10_000, 100_000, 1_000_000, 10_000_000};
     private static final long BYTE_ONES = 0x0101010101010101L;
     private static final long BYTE_TWOS = 0x0202020202020202L;
     private static final long BYTE_HIGH_BITS = 0x8080808080808080L;
@@ -751,8 +752,21 @@ class JsonParserArray extends JsonTextParser {
         int fractionDigits = 0;
         if (i < bufferLength && buffer[i] == '.') {
             int fractionStart = ++i;
-            while (bufferLength - i >= Long.BYTES && (block = parseEightDigits(i)) >= 0) {
-                coefficient = coefficient * EIGHT_DIGITS + block;
+            while (bufferLength - i >= Long.BYTES) {
+                long chunk = (long) LONG_LE.get(buffer, i);
+                long digitsInWord = chunk - ASCII_ZEROES;
+                long stop = nonDigitMask(chunk, digitsInWord);
+                if (stop != 0) {
+                    int count = Long.numberOfTrailingZeros(stop) / Byte.SIZE;
+                    if (count != 0) {
+                        // Discard the delimiter and later bytes, leaving leading zero digits in the low lanes.
+                        long padded = digitsInWord << ((Long.BYTES - count) * Byte.SIZE);
+                        coefficient = coefficient * POWERS_OF_TEN[count] + combineEightDigits(padded);
+                        i += count;
+                    }
+                    break;
+                }
+                coefficient = coefficient * EIGHT_DIGITS + combineEightDigits(digitsInWord);
                 i += Long.BYTES;
             }
             while (i < bufferLength && (digit = buffer[i] - '0') >= 0 && digit <= 9) {
@@ -2339,9 +2353,17 @@ class JsonParserArray extends JsonTextParser {
     private int parseEightDigits(int offset) {
         long chunk = (long) LONG_LE.get(buffer, offset);
         long digits = chunk - ASCII_ZEROES;
-        if (((digits | (ASCII_NINES - chunk)) & BYTE_HIGH_BITS) != 0) {
+        if (nonDigitMask(chunk, digits) != 0) {
             return -1;
         }
+        return combineEightDigits(digits);
+    }
+
+    private static long nonDigitMask(long chunk, long digits) {
+        return (digits | (ASCII_NINES - chunk)) & BYTE_HIGH_BITS;
+    }
+
+    private static int combineEightDigits(long digits) {
         long pairs = (digits * 10 + (digits >>> 8)) & 0x00FF00FF00FF00FFL;
         long quads = (pairs * 100 + (pairs >>> 16)) & 0x0000FFFF0000FFFFL;
         return (int) ((quads & 0xFFFF) * 10_000 + (quads >>> 32));

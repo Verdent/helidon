@@ -18,10 +18,12 @@ package io.helidon.json;
 
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
+import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
 
@@ -35,6 +37,31 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class TypedStringValueTest {
+
+    @ParameterizedTest
+    @EnumSource(ParserMethod.class)
+    void instantUsesIsoInstantGrammarAndPreservesTheFollowingToken(ParserMethod method) {
+        for (String value : List.of("1970-01-01T00:00:00Z", "2024-02-29T23:59:59.123456789-05:45",
+                                    "2016-12-31T23:59:60Z", "2024-01-31T24:00:00Z", "+10000-01-01T00:00:00Z")) {
+            JsonParser parser = method.createParser('"' + value + "\",2", 6);
+            assertThat(parser.readInstant(), is(Instant.parse(value)));
+            assertThat(parser.nextToken(), is((byte) ','));
+        }
+        JsonParser noSeconds = method.createParser("\"2024-01-01T10:20Z\"", 6);
+        assertThrows(DateTimeParseException.class, noSeconds::readInstant);
+        assertThrows(JsonException.class, method.createParser("null", 6)::readInstant);
+    }
+
+    @Test
+    void instantCannotUseAClosingQuoteOutsideTheInputSlice() {
+        String value = "2024-01-01T00:00:00Z";
+        byte[] source = ("p\"" + value + "\",2").getBytes(StandardCharsets.US_ASCII);
+        var complete = JsonParser.create(source, 1, value.length() + 2);
+        assertThat(complete.readInstant(), is(Instant.parse(value)));
+        assertThat(complete.hasNext(), is(false));
+        var truncated = JsonParser.create(source, 1, value.length() + 1);
+        assertThrows(JsonException.class, truncated::readInstant);
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {

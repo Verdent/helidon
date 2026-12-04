@@ -24,6 +24,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.time.DateTimeException;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -535,6 +536,19 @@ class JsonParserArray extends JsonTextParser {
             throw createException("Local date cannot be null");
         }
         return LocalDate.parse(value);
+    }
+
+    @Override
+    public Instant readInstant() {
+        int start = currentIndex + 1;
+        // ISO_INSTANT requires seconds. Leave other spellings and exceptional dates to its formatter.
+        if (buffer[currentIndex] == '"' && bufferLength - start >= 21 && buffer[start + 16] == ':') {
+            OffsetDateTime parsed = tryReadOffsetDateTime(start);
+            if (parsed != null) {
+                return parsed.toInstant();
+            }
+        }
+        return InstantReader.read(this);
     }
 
     @Override

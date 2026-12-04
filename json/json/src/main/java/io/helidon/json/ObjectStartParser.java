@@ -18,6 +18,7 @@ package io.helidon.json;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Objects;
@@ -153,6 +154,11 @@ public final class ObjectStartParser extends JsonParserBase {
     @Override
     public LocalDate readLocalDate() {
         return parser.readLocalDate();
+    }
+
+    @Override
+    public Instant readInstant() {
+        return parser.readInstant();
     }
 
     @Override

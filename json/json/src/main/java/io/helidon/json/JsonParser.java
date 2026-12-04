@@ -21,6 +21,7 @@ import java.io.Reader;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Objects;
@@ -446,6 +447,17 @@ public interface JsonParser {
             throw createException("Offset date-time cannot be null");
         }
         return OffsetDateTime.parse(value);
+    }
+
+    /**
+     * Reads an ISO-8601 instant from a JSON string.
+     *
+     * @return the decoded instant
+     * @throws JsonException if the value is null or reading the string fails
+     * @throws java.time.format.DateTimeParseException if the string does not represent an instant
+     */
+    default Instant readInstant() {
+        return InstantReader.read(this);
     }
 
     /**

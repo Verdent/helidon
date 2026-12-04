@@ -36,6 +36,10 @@ public final class Parsers {
     //Lookup table for converting hexadecimal characters to their numeric values
     private static final int[] HEX_DIGITS = new int[256];
 
+    private static final int[] NANOSECOND_MULTIPLIERS = {
+            1, 10, 100, 1_000, 10_000, 100_000, 1_000_000, 10_000_000, 100_000_000
+    };
+
     static {
         Arrays.fill(HEX_DIGITS, -1);
         for (int i = '0'; i <= '9'; ++i) {
@@ -185,6 +189,10 @@ public final class Parsers {
         } catch (DateTimeException e) {
             return null;
         }
+    }
+
+    static int fractionNanos(int fraction, int digits) {
+        return fraction * NANOSECOND_MULTIPLIERS[9 - digits];
     }
 
     static int parseFourDigits(byte[] buffer, int index) {

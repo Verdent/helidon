@@ -618,9 +618,7 @@ class JsonParserArray extends JsonTextParser {
                 || Parsers.decimalDigit(bytes[index]) >= 0) {
             return null;
         }
-        for (; fractionDigits < 9; fractionDigits++) {
-            nano *= 10;
-        }
+        nano = Parsers.fractionNanos(nano, fractionDigits);
 
         if (bytes[index] == 'Z') {
             return tryCreateDateTime(start, index + 1, second, nano, ZoneOffset.UTC, factory);

@@ -24,7 +24,6 @@ import java.time.LocalDate;
  * String-based ISO instant parsing for the native parser fallbacks.
  */
 final class InstantReader {
-    private static final int[] POWERS_OF_TEN = {1, 10, 100, 1_000, 10_000, 100_000, 1_000_000, 10_000_000, 100_000_000};
 
     private InstantReader() {
     }
@@ -96,8 +95,7 @@ final class InstantReader {
                 }
                 nanos = nanos * 10 + digit;
             }
-            // A 30-character UTC timestamp carries all nine fractional digits.
-            nanos *= POWERS_OF_TEN[30 - length];
+            nanos = Parsers.fractionNanos(nanos, length - 21);
         }
         if (hour > 23 || minute > 59 || second > 59) {
             return null;

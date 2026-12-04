@@ -28,6 +28,33 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class Utf8StringPairTest {
     @Test
+    void twoByteRunsStopAtSliceAndScratchBoundaries() {
+        for (int length : List.of(1, 3, 4, 7, 8, 63, 64, 65, 128)) {
+            String text = "éΩЖ߿".repeat(length);
+            String input = "\"" + text + "\\n" + text + "水😀\",1";
+            var parser = JsonParser.create(input.getBytes(StandardCharsets.UTF_8));
+            assertThat(parser.readString(), is(text + "\n" + text + "水😀"));
+            assertThat(parser.nextToken(), is((byte) ','));
+        }
+        byte[] value = "\"αβγδ\",0".getBytes(StandardCharsets.UTF_8);
+        for (int length = 1; length <= 9; length++) {
+            var parser = JsonParser.create(value, 0, length);
+            assertThrows(JsonException.class, parser::readString);
+        }
+    }
+
+    @Test
+    void validatesEveryTwoByteLane() {
+        for (int lane = 0; lane < 4; lane++) {
+            for (String invalid : List.of("c080", "c1bf", "ceff", "ce00", "80bf")) {
+                String bytes = "22" + "ce91".repeat(lane) + invalid + "ce91".repeat(4 - lane) + "222c31";
+                var parser = JsonParser.create(HexFormat.of().parseHex(bytes));
+                assertThrows(JsonException.class, parser::readString);
+            }
+        }
+    }
+
+    @Test
     void preservesAdjacentUnitsAtScratchAndInputBoundaries() {
         for (int length : List.of(0, 1, 62, 63, 64, 127)) {
             for (String tail : List.of("水日", "日😀", "😀水", "水é", "水\u0800", "\uD7FF日", "水\uFFFD")) {

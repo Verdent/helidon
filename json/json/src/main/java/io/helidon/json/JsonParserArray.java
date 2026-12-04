@@ -399,6 +399,13 @@ class JsonParserArray extends JsonTextParser {
                 stringBuffer[stringBuffIndex++] = (char) b;
             } else if ((b & 0xf0) == 0xe0) {
                 stringBuffIndex = decodeUtf8Run(stringBuffIndex, b);
+            } else if ((b & 0xe0) == 0xc0) {
+                if (b >= (byte) 0xc4) {
+                    stringBuffIndex = decodeTwoByteRun(stringBuffIndex, b);
+                } else {
+                    ensure(1);
+                    stringBuffer[stringBuffIndex++] = (char) Parsers.decodeUtf8TwoByte(b, readNextByte(), this);
+                }
             } else {
                 // Decode UTF-8 multibyte sequence starting with this byte
                 stringBuffIndex = decodeUtf8(stringBuffIndex, b);
@@ -423,6 +430,42 @@ class JsonParserArray extends JsonTextParser {
         }
         currentIndex = stop - 1;
         return position + length;
+    }
+
+    private int decodeTwoByteRun(int position, byte first) {
+        int index = currentIndex;
+        while (bufferLength - index >= Long.BYTES && stringBufferLength - position >= 4) {
+            long bytes = word(buffer, index);
+            long invalid = (bytes & 0xc0e0c0e0c0e0c0e0L) ^ 0x80c080c080c080c0L;
+            long leads = bytes & 0x001e001e001e001eL;
+            invalid |= (leads - 0x0001000100010001L) & 0x8000800080008000L;
+            int count = Long.numberOfTrailingZeros(invalid) / Short.SIZE;
+            if (count == 0) {
+                break;
+            }
+            long units = ((bytes & 0x001f001f001f001fL) << 6) | ((bytes >>> Byte.SIZE) & 0x003f003f003f003fL);
+            // The four stores are bounded; only the validated leading units contribute to the output.
+            stringBuffer[position] = (char) units;
+            stringBuffer[position + 1] = (char) (units >>> 16);
+            stringBuffer[position + 2] = (char) (units >>> 32);
+            stringBuffer[position + 3] = (char) (units >>> 48);
+            position += count;
+            index += count * 2;
+            if (count < 4) {
+                byte next = buffer[index];
+                if (next < 0x20 || next == '"' || next == '\\') {
+                    break;
+                }
+                // A short group leaves room for one ordinary ASCII character before the next word.
+                stringBuffer[position++] = (char) next;
+                index++;
+            }
+        }
+        if (index == currentIndex) {
+            return decodeUtf8(position, first);
+        }
+        currentIndex = index - 1;
+        return position;
     }
 
     private int decodeUtf8Run(int position, byte first) {

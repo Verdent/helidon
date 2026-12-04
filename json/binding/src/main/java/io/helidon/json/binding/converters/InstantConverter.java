@@ -16,7 +16,10 @@
 
 package io.helidon.json.binding.converters;
 
+import java.time.DateTimeException;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 
 import io.helidon.common.GenericType;
@@ -53,7 +56,8 @@ class InstantConverter implements JsonConverter<Instant> {
         if (parser.currentByte() == '"') {
             String value = parser.readString();
             try {
-                return Instant.parse(value);
+                Instant instant = canonicalUtc(value);
+                return instant == null ? Instant.parse(value) : instant;
             } catch (DateTimeParseException e) {
                 throw parser.createException("Invalid Instant value", e);
             }
@@ -65,6 +69,57 @@ class InstantConverter implements JsonConverter<Instant> {
     @Override
     public GenericType<Instant> type() {
         return TYPE;
+    }
+
+
+    private static Instant canonicalUtc(String value) {
+        int length = value.length();
+        if ((length != 20 && length != 24 && length != 27 && length != 30)
+                || value.charAt(length - 1) != 'Z' || value.charAt(4) != '-' || value.charAt(7) != '-'
+                || value.charAt(10) != 'T' || value.charAt(13) != ':' || value.charAt(16) != ':') {
+            return null;
+        }
+        int century = twoDigits(value, 0);
+        int year = twoDigits(value, 2);
+        int month = twoDigits(value, 5);
+        int day = twoDigits(value, 8);
+        int hour = twoDigits(value, 11);
+        int minute = twoDigits(value, 14);
+        int second = twoDigits(value, 17);
+        if ((century | year | month | day | hour | minute | second) < 0) {
+            return null;
+        }
+        int nanos = 0;
+        if (length > 20) {
+            if (value.charAt(19) != '.') {
+                return null;
+            }
+            for (int i = 20; i < length - 1; i++) {
+                int digit = value.charAt(i) - '0';
+                if (digit < 0 || digit > 9) {
+                    return null;
+                }
+                nanos = nanos * 10 + digit;
+            }
+            if (length == 24) {
+                nanos *= 1_000_000;
+            } else if (length == 27) {
+                nanos *= 1_000;
+            }
+        }
+        try {
+            return LocalDateTime.of(century * 100 + year, month, day, hour, minute, second, nanos)
+                    .toInstant(ZoneOffset.UTC);
+        } catch (DateTimeException _) {
+            // The ISO instant parser also accepts leap seconds and midnight at the end of the day.
+            return null;
+        }
+    }
+
+    private static int twoDigits(String value, int offset) {
+        int first = value.charAt(offset) - '0';
+        int second = value.charAt(offset + 1) - '0';
+        return first < 0 || first > 9 || second < 0 || second > 9 ? -1 : first * 10 + second;
     }
 
 }

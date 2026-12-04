@@ -214,6 +214,23 @@ public class DateTimeTest {
 
     @ParameterizedTest
     @EnumSource(BindingMethod.class)
+    void instantCanonicalFormsAndIsoFallbacks(BindingMethod method) {
+        for (String value : List.of("1970-01-01T00:00:00Z", "1969-12-31T23:59:59.999Z",
+                                    "0000-02-29T01:02:03.123456Z", "2000-02-29T23:59:59.123456789Z",
+                                    "2024-01-01T09:30:10.1+02:00", "2016-12-31T23:59:60Z",
+                                    "2024-01-31T24:00:00Z", "+10000-01-01T00:00:00Z")) {
+            assertThat(method.deserialize(jsonBinding, "\"" + value + "\"", Instant.class), is(Instant.parse(value)));
+        }
+        assertThat(method.deserialize(jsonBinding, "1234", Instant.class), is(Instant.ofEpochMilli(1234)));
+        for (String value : List.of("1900-02-29T00:00:00Z", "2024-01-01T00:00:00.٠٠١Z",
+                                    "2024-02-14T09:07:00.0-1Z", "2024-02-30T00:00:00Z")) {
+            assertThrows(JsonDecodingException.class,
+                         () -> method.deserialize(jsonBinding, "\"" + value + "\"", Instant.class));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(BindingMethod.class)
     public void testPeriodParameterized(BindingMethod bindingMethod) {
         Period original = Period.of(1, 2, 3);
         String json = bindingMethod.serialize(jsonBinding, original);

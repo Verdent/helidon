@@ -578,28 +578,35 @@ class JsonParserArray extends JsonTextParser {
     private <T> T tryReadDateTimeTail(int start, int index, DateTimeFactory<T> factory) {
         byte[] bytes = buffer;
         int length = bufferLength;
-        int second = 0;
+        long clock;
         if (bytes[index] == ':') {
             if (index + 3 >= length) {
                 return null;
             }
-            second = Parsers.parseTwoDigits(bytes, index + 1);
-            if (second < 0) {
+            clock = packedClock(bytes, start + 11);
+            if (clock < 0) {
                 return null;
             }
             index += 3;
             if (bytes[index] == '.') {
-                return tryReadDateTimeFraction(start, index + 1, second, factory);
+                return tryReadDateTimeFraction(start, index + 1, clock, factory);
             }
+        } else {
+            int hour = Parsers.parseTwoDigits(bytes, start + 11);
+            int minute = Parsers.parseTwoDigits(bytes, start + 14);
+            if ((hour | minute) < 0) {
+                return null;
+            }
+            clock = hour | ((long) minute << 16);
         }
 
         if (bytes[index] == 'Z') {
-            return tryCreateDateTime(start, index + 1, second, 0, ZoneOffset.UTC, factory);
+            return tryCreateDateTime(start, index + 1, clock, 0, ZoneOffset.UTC, factory);
         }
-        return tryReadDateTimeOffset(start, index, second, 0, factory);
+        return tryReadDateTimeOffset(start, index, clock, 0, factory);
     }
 
-    private <T> T tryReadDateTimeFraction(int start, int index, int second, DateTimeFactory<T> factory) {
+    private <T> T tryReadDateTimeFraction(int start, int index, long clock, DateTimeFactory<T> factory) {
         byte[] bytes = buffer;
         int length = bufferLength;
         int nano = 0;
@@ -633,12 +640,12 @@ class JsonParserArray extends JsonTextParser {
         nano = Parsers.fractionNanos(nano, fractionDigits);
 
         if (bytes[index] == 'Z') {
-            return tryCreateDateTime(start, index + 1, second, nano, ZoneOffset.UTC, factory);
+            return tryCreateDateTime(start, index + 1, clock, nano, ZoneOffset.UTC, factory);
         }
-        return tryReadDateTimeOffset(start, index, second, nano, factory);
+        return tryReadDateTimeOffset(start, index, clock, nano, factory);
     }
 
-    private <T> T tryReadDateTimeOffset(int start, int index, int second, int nano, DateTimeFactory<T> factory) {
+    private <T> T tryReadDateTimeOffset(int start, int index, long clock, int nano, DateTimeFactory<T> factory) {
         byte[] bytes = buffer;
         int length = bufferLength;
         byte offsetStart = bytes[index++];
@@ -676,22 +683,20 @@ class JsonParserArray extends JsonTextParser {
         }
         return tryCreateDateTime(start,
                                  index,
-                                 second,
+                                 clock,
                                  nano,
                                  ZoneOffset.ofTotalSeconds(offsetSeconds),
                                  factory);
     }
 
-    private <T> T tryCreateDateTime(int start, int end, int second, int nano,
+    private <T> T tryCreateDateTime(int start, int end, long clock, int nano,
                                     ZoneOffset offset, DateTimeFactory<T> factory) {
         if (end >= bufferLength || buffer[end] != '"') {
             return null;
         }
         byte[] bytes = buffer;
         long calendar = packedDatePairs(bytes, start);
-        int hour = Parsers.parseTwoDigits(bytes, start + 11);
-        int minute = Parsers.parseTwoDigits(bytes, start + 14);
-        if ((calendar | hour | minute) < 0) {
+        if (calendar < 0) {
             return null;
         }
         try {
@@ -699,6 +704,9 @@ class JsonParserArray extends JsonTextParser {
             int month = (int) ((calendar >>> 32) & 0xFF);
             int day = (int) (calendar >>> 48);
             LocalDate date = LocalDate.of(year, month, day);
+            int hour = (int) (clock & 0xFF);
+            int minute = (int) ((clock >>> 16) & 0xFF);
+            int second = (int) (clock >>> 32);
             LocalTime time = LocalTime.of(hour, minute, second, nano);
             T result = factory.create(date, time, offset);
             currentIndex = end;
@@ -706,6 +714,18 @@ class JsonParserArray extends JsonTextParser {
         } catch (DateTimeException e) {
             return null;
         }
+    }
+
+    private static long packedClock(byte[] bytes, int start) {
+        // The colons in HH:mm:ss are already verified. Pack the three digit pairs followed by two ASCII zeroes.
+        long clock = word(bytes, start);
+        long compact = (clock & 0xFFFFL) | ((clock >>> Byte.SIZE) & 0xFFFF0000L)
+                | ((clock >>> 16) & 0x0000FFFF00000000L) | 0x3030000000000000L;
+        long digits = compact - ASCII_ZEROES;
+        if (nonDigitMask(compact, digits) != 0) {
+            return -1;
+        }
+        return combineDigitPairs(digits);
     }
 
     private static long packedDatePairs(byte[] bytes, int start) {

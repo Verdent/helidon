@@ -2446,6 +2446,12 @@ class JsonParserArray extends JsonTextParser {
                 }
                 return negative ? -value : value;
             }
+            if (digits <= 18) {
+                if (coefficient == 0) {
+                    return negative ? -0.0F : 0.0F;
+                }
+                return DecimalScaling.toFloat(coefficient, -scale, negative, bytes, start, index);
+            }
             return Float.parseFloat(new String(bytes, start, index - start, StandardCharsets.US_ASCII));
         }
 

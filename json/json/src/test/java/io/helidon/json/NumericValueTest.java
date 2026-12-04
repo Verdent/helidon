@@ -753,6 +753,16 @@ class NumericValueTest {
     }
 
     @Test
+    void plainFloatsRoundAtSignificandBoundaries() {
+        for (String token : Arrays.asList("16777217", "33554435", "-999999999999999999",
+                                          "1.0000000596046448", "1.0000001788139343", "0.00000000000000001")) {
+            var parser = JsonParser.create(token);
+            assertThat(Float.floatToRawIntBits(parser.readFloat()), is(Float.floatToRawIntBits(Float.parseFloat(token))));
+            assertThat(parser.hasNext(), is(false));
+        }
+    }
+
+    @Test
     void packedLongDigitsRespectSliceAndSeparatorBoundaries() {
         String digits = "1234567890123456789";
         for (int length = 1; length <= digits.length(); length++) {

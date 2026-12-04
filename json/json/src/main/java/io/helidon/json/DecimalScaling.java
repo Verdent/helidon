@@ -43,6 +43,25 @@ final class DecimalScaling {
     private DecimalScaling() {
     }
 
+    static float toFloat(long coefficient, int exponent, boolean negative, byte[] input, int start, int end) {
+        int zeros = Long.numberOfLeadingZeros(coefficient);
+        int index = exponent + MAX_EXPONENT;
+        long high = Math.unsignedMultiplyHigh(coefficient << zeros, MULTIPLIERS[index]);
+        // Round the normalized product directly to the 24 bits of a binary32 significand.
+        int discarded = high < 0 ? 40 : 39;
+        long midpoint = 1L << (discarded - 1);
+        long remainder = high & ((1L << discarded) - 1);
+        // The exact scaled high word is in [high, high + 2). Resolve ambiguous cases from the original text.
+        if (remainder == midpoint || remainder == midpoint - 1) {
+            return Float.parseFloat(new String(input, start, end - start, StandardCharsets.US_ASCII));
+        }
+        int significand = (int) (high >>> discarded) + (remainder > midpoint ? 1 : 0);
+        int binaryExponent = EXPONENTS[index] + Long.SIZE - zeros + discarded;
+        // The supported exponent range keeps every nonzero compact value above the subnormal range.
+        float value = Math.scalb((float) significand, binaryExponent);
+        return negative ? -value : value;
+    }
+
     static double toDouble(long coefficient, int exponent, boolean negative, byte[] input, int start, int end) {
         int zeros = Long.numberOfLeadingZeros(coefficient);
         int index = exponent + MAX_EXPONENT;

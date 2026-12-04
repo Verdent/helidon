@@ -42,7 +42,7 @@ public interface JsonStringMatcher {
     static JsonStringMatcher create(String... names) {
         Objects.requireNonNull(names);
         if (!PackedAsciiStringMatcher.Dictionary.supportsSize(names.length)) {
-            return new RuntimeStringMatcher(names);
+            return AsciiStringMatcher.smallVocabulary(names);
         }
         String[] registered = names.clone();
         return PackedAsciiStringMatcher.Dictionary.create(registered)

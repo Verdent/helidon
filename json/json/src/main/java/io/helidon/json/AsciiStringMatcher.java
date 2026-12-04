@@ -28,6 +28,22 @@ abstract class AsciiStringMatcher implements JsonStringMatcher {
         this.decoded = decoded;
     }
 
+    static JsonStringMatcher smallVocabulary(String[] names) {
+        JsonStringMatcher decoded = new RuntimeStringMatcher(names);
+        if (names.length == 0 || names.length > 4) {
+            return decoded;
+        }
+        Literal[] literals = new Literal[names.length];
+        for (int i = 0; i < names.length; i++) {
+            Literal literal = Literal.create(names[i]);
+            if (literal == null || literal.length >= Long.BYTES) {
+                return decoded;
+            }
+            literals[i] = literal;
+        }
+        return names.length == 1 ? new Single(decoded, literals[0]) : new SmallVocabulary(decoded, literals);
+    }
+
     static AsciiStringMatcher create(JsonStringMatcher decoded, AsciiSelector selector, String[] names) {
         Objects.requireNonNull(decoded);
         Objects.requireNonNull(selector);
@@ -134,6 +150,29 @@ abstract class AsciiStringMatcher implements JsonStringMatcher {
         @Override
         long recognize(byte[] input, int start, int limit) {
             return literal.matchesSingle(input, start, limit - start) ? (long) literal.length << Integer.SIZE : -1;
+        }
+    }
+
+    private static final class SmallVocabulary extends AsciiStringMatcher {
+        private final Literal[] literals;
+
+        private SmallVocabulary(JsonStringMatcher decoded, Literal[] literals) {
+            super(decoded);
+            this.literals = literals;
+        }
+
+        @Override
+        long recognize(byte[] input, int start, int limit) {
+            if (limit - start >= Long.BYTES) {
+                long first = JsonTextParser.word(input, start);
+                for (int i = 0; i < literals.length; i++) {
+                    Literal literal = literals[i];
+                    if ((first & literal.firstMask) == literal.first) {
+                        return ((long) literal.length << Integer.SIZE) | i;
+                    }
+                }
+            }
+            return -1;
         }
     }
 

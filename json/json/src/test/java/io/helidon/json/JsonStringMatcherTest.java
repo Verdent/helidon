@@ -34,6 +34,29 @@ class JsonStringMatcherTest {
 
     @ParameterizedTest
     @EnumSource(ParserMethod.class)
+    void shortRuntimeNamesMatchCompleteSpellingsAndRespectInputBoundaries(ParserMethod method) {
+        String[] names = {"ON", "OPEN", "OPENED", "OFF"};
+        JsonStringMatcher matcher = JsonStringMatcher.create(names);
+        names[1] = "OTHER";
+        for (int buffer : List.of(6, 32)) {
+            for (String wire : List.of("OPEN", "O\\u0050EN")) {
+                var parser = method.createParser("\"" + wire + "\",12345678", buffer);
+                assertThat(parser.readString(matcher), is(1));
+                assertThat(parser.nextToken(), is((byte) ','));
+            }
+            for (String miss : List.of("O", "OPENX", "OTHER")) {
+                var parser = method.createParser("\"" + miss + "\",12345678", buffer);
+                assertThat(parser.readString(matcher), is(-1));
+                assertThat(parser.nextToken(), is((byte) ','));
+            }
+        }
+        byte[] source = "\"OPEN\",12345678".getBytes(StandardCharsets.US_ASCII);
+        var truncated = JsonParser.create(source, 0, 5);
+        assertThrows(JsonException.class, () -> truncated.readString(matcher));
+    }
+
+    @ParameterizedTest
+    @EnumSource(ParserMethod.class)
     void distinguishesEqualLengthNamesWithTheSameFnvHash(ParserMethod method) {
         String[] names = {"declinate", "macallums", "id", "name", "age", "status", "startedAt", "traceId",
                           "durationNanos", "serviceName", "region", "sequence", "elapsedMillis", "bytes", "host", "zone"};

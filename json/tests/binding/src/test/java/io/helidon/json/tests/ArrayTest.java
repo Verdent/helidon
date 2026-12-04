@@ -44,6 +44,16 @@ public class ArrayTest {
 
     @ParameterizedTest
     @EnumSource(BindingMethod.class)
+    void shortReferenceArraysHaveTheRequestedComponentType(BindingMethod method) {
+        assertThat(method.deserialize(jsonBinding, "[]", String[].class), is(new String[0]));
+        assertThat(method.deserialize(jsonBinding, "[null]", String[].class), is(new String[] {null}));
+        assertThat(method.deserialize(jsonBinding, "[\"x\", null]", String[].class), is(new String[] {"x", null}));
+        assertThat(method.deserialize(jsonBinding, "[[1], []]", Integer[][].class),
+                   is(new Integer[][] {new Integer[] {1}, new Integer[0]}));
+    }
+
+    @ParameterizedTest
+    @EnumSource(BindingMethod.class)
     void testNumericObjectArrays(BindingMethod bindingMethod) {
         for (String number : new String[] {"0", "5", "-5", "15", "5.0", "0.0", "5e0"}) {
             Object[] result = bindingMethod.deserialize(jsonBinding, "[" + number + ",10,5]", Object[].class);

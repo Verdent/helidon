@@ -100,14 +100,33 @@ class ArrayBindingFactory implements JsonBindingFactory<Object[]> {
             if (lastByte != '[') {
                 throw parser.createException("Expected '[' to start an array", lastByte);
             }
-            Object[] array = createArrayInstance(5);
             lastByte = parser.nextToken();
-            int index = 0;
             if (lastByte == ']') {
                 return emptyArray;
             }
-            array[index++] = Deserializers.deserialize(parser, deserializer);
+            Object first = readElement(parser);
             lastByte = parser.nextToken();
+            if (lastByte == ']') {
+                Object[] result = createArrayInstance(1);
+                result[0] = first;
+                return result;
+            }
+            if (lastByte != ',') {
+                throw parser.createException("Expected ',' or ']'", lastByte);
+            }
+            parser.nextToken();
+            Object second = readElement(parser);
+            lastByte = parser.nextToken();
+            if (lastByte == ']') {
+                Object[] result = createArrayInstance(2);
+                result[0] = first;
+                result[1] = second;
+                return result;
+            }
+            Object[] array = createArrayInstance(5);
+            array[0] = first;
+            array[1] = second;
+            int index = 2;
             while (lastByte == ',') {
                 if (index == array.length) {
                     Object[] tmp = createArrayInstance(array.length * 2);
@@ -139,6 +158,15 @@ class ArrayBindingFactory implements JsonBindingFactory<Object[]> {
         public void configure(JsonBindingConfigurator jsonBindingConfigurator) {
             deserializer = (JsonDeserializer<Object>) jsonBindingConfigurator.deserializer(componentType);
             serializer = (JsonSerializer<Object>) jsonBindingConfigurator.serializer(componentType);
+        }
+
+        private Object readElement(JsonParser parser) {
+            Object value = Deserializers.deserialize(parser, deserializer);
+            // Preserve the typed array store check before reading the next token.
+            if (value != null && !componentType.isInstance(value)) {
+                throw new ArrayStoreException(value.getClass().getName());
+            }
+            return value;
         }
 
         private Object[] createArrayInstance(int size) {

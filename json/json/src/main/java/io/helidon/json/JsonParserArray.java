@@ -2612,6 +2612,9 @@ class JsonParserArray extends JsonTextParser {
                 digits += scale;
             }
             if (index < limit && VALID_NUMBER_PARTS[bytes[index] & 0xff]) {
+                if (bytes[index] == 'e' || bytes[index] == 'E') {
+                    return exponent(parser, start, index + 1, coefficient, digits, scale, negative);
+                }
                 return general(parser, start);
             }
             parser.currentIndex = index - 1;
@@ -2628,6 +2631,43 @@ class JsonParserArray extends JsonTextParser {
                     return negative ? -0.0F : 0.0F;
                 }
                 return DecimalScaling.toFloat(coefficient, -scale, negative, bytes, start, index);
+            }
+            return Float.parseFloat(new String(bytes, start, index - start, StandardCharsets.US_ASCII));
+        }
+
+        private static float exponent(JsonParserArray parser, int start, int index, long coefficient,
+                                      int digits, int scale, boolean negative) {
+            byte[] bytes = parser.buffer;
+            int limit = parser.bufferLength;
+            boolean subtract = index < limit && bytes[index] == '-';
+            if (subtract || (index < limit && bytes[index] == '+')) {
+                index++;
+            }
+            int first = index;
+            int power = 0;
+            while (index < limit) {
+                int digit = bytes[index] - '0';
+                if (digit < 0 || digit > 9) {
+                    break;
+                }
+                // A compact coefficient has at most 18 fractional digits.
+                if (power < 100) {
+                    power = power * 10 + digit;
+                }
+                index++;
+            }
+            if (first == index || (index < limit && VALID_NUMBER_PARTS[bytes[index] & 0xff])) {
+                return general(parser, start);
+            }
+            parser.currentIndex = index - 1;
+            if (digits <= 18) {
+                if (coefficient == 0) {
+                    return negative ? -0.0F : 0.0F;
+                }
+                int adjusted = (subtract ? -power : power) - scale;
+                if (adjusted > -POW10_DOUBLE_CACHE_SIZE && adjusted < POW10_DOUBLE_CACHE_SIZE) {
+                    return DecimalScaling.toFloat(coefficient, adjusted, negative, bytes, start, index);
+                }
             }
             return Float.parseFloat(new String(bytes, start, index - start, StandardCharsets.US_ASCII));
         }

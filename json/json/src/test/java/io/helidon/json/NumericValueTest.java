@@ -749,6 +749,21 @@ class NumericValueTest {
     }
 
     @Test
+    void wideBigIntegerPreservesCarriesAndBoundaries() {
+        for (String token : Arrays.asList("00000000000000000000000000", "9223372036854775808", "18446744073709551615",
+                                          "18446744073709551616", "18446744073709551617", "9".repeat(38), "1".repeat(39))) {
+            for (String sign : Arrays.asList("", "-")) {
+                String value = sign + token;
+                byte[] input = ("x" + value + "7").getBytes(StandardCharsets.US_ASCII);
+                var parser = JsonParser.create(input, 1, value.length());
+                assertThat(parser.readBigInteger(), is(new BigInteger(value)));
+                assertThat(parser.hasNext(), is(false));
+            }
+        }
+        assertThrows(JsonException.class, () -> JsonParser.create("12345678901234567.89").readBigInteger());
+    }
+
+    @Test
     void compactBigIntegerPreservesTheMagnitudeAndCursor() {
         for (String token : Arrays.asList("0", "-0", "01234567", "+12345678", "-999999999999999999",
                                           "9999999999999999999", "-123456789012345678901234567890")) {

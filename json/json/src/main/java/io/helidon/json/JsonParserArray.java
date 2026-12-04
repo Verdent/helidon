@@ -1011,7 +1011,50 @@ class JsonParserArray extends JsonTextParser {
         // Keep the full token for the exact JDK conversion, continuing from the already inspected prefix.
         currentIndex = i;
         skipNumber();
-        return new BigInteger(new String(buffer, start, currentIndex - start + 1, StandardCharsets.US_ASCII));
+        int tokenEnd = currentIndex + 1;
+        int magnitudeStart = buffer[start] == '-' || buffer[start] == '+' ? start + 1 : start;
+        int digitCount = tokenEnd - magnitudeStart;
+        if (digitCount >= 19 && digitCount <= 38) {
+            BigInteger result = wideBigInteger(magnitudeStart, tokenEnd, buffer[start] == '-');
+            if (result != null) {
+                return result;
+            }
+        }
+        return new BigInteger(new String(buffer, start, tokenEnd - start, StandardCharsets.US_ASCII));
+    }
+
+    private BigInteger wideBigInteger(int start, int end, boolean negative) {
+        long low = 0;
+        long high = 0;
+        int i = start;
+        int firstEnd = start + (end - start) % Long.BYTES;
+        while (i < firstEnd) {
+            int digit = buffer[i++] - '0';
+            if (digit < 0 || digit > 9) {
+                return null;
+            }
+            low = low * 10 + digit;
+        }
+        // Up to 38 decimal digits fit in two words. Carry both the product and the addition.
+        while (i < end) {
+            int group = parseEightDigits(i);
+            if (group < 0) {
+                return null;
+            }
+            high = high * EIGHT_DIGITS + Math.unsignedMultiplyHigh(low, EIGHT_DIGITS);
+            low = low * EIGHT_DIGITS + group;
+            if (Long.compareUnsigned(low, group) < 0) {
+                high++;
+            }
+            i += Long.BYTES;
+        }
+        if (high == 0 && low >= 0) {
+            return BigInteger.valueOf(negative ? -low : low);
+        }
+        byte[] magnitude = new byte[2 * Long.BYTES];
+        LONG_LE.set(magnitude, 0, Long.reverseBytes(high));
+        LONG_LE.set(magnitude, Long.BYTES, Long.reverseBytes(low));
+        return new BigInteger(negative ? -1 : 1, magnitude);
     }
 
     @Override

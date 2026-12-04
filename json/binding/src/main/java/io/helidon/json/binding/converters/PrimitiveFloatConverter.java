@@ -42,6 +42,10 @@ class PrimitiveFloatConverter implements JsonConverter<Float> {
 
     @Override
     public Float deserialize(JsonParser parser) {
+        return deserializeFloat(parser);
+    }
+
+    float deserializeFloat(JsonParser parser) {
         byte lastByte = parser.currentByte();
         if (lastByte == '\"') {
             parser.nextToken();

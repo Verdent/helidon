@@ -227,6 +227,30 @@ public class ArrayTest {
                    is(new int[] {Integer.MIN_VALUE, 0, Integer.MAX_VALUE}));
     }
 
+    @ParameterizedTest
+    @EnumSource(BindingMethod.class)
+    void floatArrayUsesConfiguredElementReader(BindingMethod method) {
+        JsonBinding custom = JsonBinding.builder().addDeserializer(new JsonDeserializer<Float>() {
+            @Override
+            public Float deserialize(JsonParser parser) {
+                return parser.readFloat() + 10;
+            }
+
+            @Override
+            public Float deserializeNull() {
+                return -5.0F;
+            }
+
+            @Override
+            public GenericType<Float> type() {
+                return GenericType.create(float.class);
+            }
+        }).build();
+        assertThat(method.deserialize(custom, "[1, null, 2,3,4,5]", float[].class), is(new float[] {11, -5, 12, 13, 14, 15}));
+        assertThat(method.deserialize(jsonBinding, "[\"-0.25\", null, 1.25]", float[].class),
+                   is(new float[] {-0.25F, 0, 1.25F}));
+    }
+
     @Test
     void doubleArraySmile() {
         Double[] values = {-0.0, 3.25, null, Double.MIN_VALUE, Double.MAX_VALUE};

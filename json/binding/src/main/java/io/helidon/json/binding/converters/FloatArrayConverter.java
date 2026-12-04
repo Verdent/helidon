@@ -59,7 +59,11 @@ class FloatArrayConverter implements JsonConverter<float[]> {
         if (lastByte == ']') {
             return emptyArray;
         }
-        array[index++] = Deserializers.deserialize(parser, deserializer);
+        JsonDeserializer<Float> deserializer = this.deserializer;
+        PrimitiveFloatConverter primitive = deserializer.getClass() == PrimitiveFloatConverter.class
+                ? (PrimitiveFloatConverter) deserializer
+                : null;
+        array[index++] = deserializeElement(parser, deserializer, primitive);
         lastByte = parser.nextToken();
         while (lastByte == ',') {
             if (index == array.length) {
@@ -68,7 +72,7 @@ class FloatArrayConverter implements JsonConverter<float[]> {
                 array = tmp;
             }
             parser.nextToken();
-            array[index++] = Deserializers.deserialize(parser, deserializer);
+            array[index++] = deserializeElement(parser, deserializer, primitive);
             lastByte = parser.nextToken();
         }
         if (lastByte != ']') {
@@ -91,5 +95,17 @@ class FloatArrayConverter implements JsonConverter<float[]> {
     @Override
     public GenericType<float[]> type() {
         return TYPE;
+    }
+
+    private static float deserializeElement(JsonParser parser,
+                                          JsonDeserializer<Float> deserializer,
+                                          PrimitiveFloatConverter primitive) {
+        if (primitive == null) {
+            return Deserializers.deserialize(parser, deserializer);
+        }
+        if (parser.checkNull()) {
+            return primitive.deserializeNull();
+        }
+        return primitive.deserializeFloat(parser);
     }
 }

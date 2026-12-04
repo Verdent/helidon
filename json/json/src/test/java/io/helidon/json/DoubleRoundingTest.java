@@ -60,6 +60,17 @@ class DoubleRoundingTest {
         }
     }
 
+    @Test
+    void retainsTheLastValidByteWhenASecondDecimalPointEndsTheFraction() {
+        String digits = "1234567890123456";
+        for (int length = 0; length <= digits.length(); length++) {
+            String prefix = "-1." + digits.substring(0, length);
+            var parser = JsonParser.create(prefix + ".0123456789");
+            assertThrows(JsonException.class, parser::readDouble);
+            assertThat(parser.currentByte(), is((byte) prefix.charAt(prefix.length() - 1)));
+        }
+    }
+
     @ParameterizedTest
     @EnumSource(ParserMethod.class)
     void compactCoefficientsNearRoundingMidpoints(ParserMethod method) {

@@ -892,7 +892,14 @@ class JsonParserArray extends JsonTextParser {
         int fractionDigits = 0;
         if (i < bufferLength && buffer[i] == '.') {
             int fractionStart = ++i;
-            while (bufferLength - i >= Long.BYTES) {
+            while (true) {
+                if (bufferLength - i < Long.BYTES) {
+                    while (i < bufferLength && (digit = buffer[i] - '0') >= 0 && digit <= 9) {
+                        coefficient = coefficient * 10 + digit;
+                        i++;
+                    }
+                    break;
+                }
                 long chunk = (long) LONG_LE.get(buffer, i);
                 long digitsInWord = chunk - ASCII_ZEROES;
                 long stop = nonDigitMask(chunk, digitsInWord);
@@ -908,10 +915,6 @@ class JsonParserArray extends JsonTextParser {
                 }
                 coefficient = coefficient * EIGHT_DIGITS + combineEightDigits(digitsInWord);
                 i += Long.BYTES;
-            }
-            while (i < bufferLength && (digit = buffer[i] - '0') >= 0 && digit <= 9) {
-                coefficient = coefficient * 10 + digit;
-                i++;
             }
             fractionDigits = i - fractionStart;
             if (fractionDigits == 0) {

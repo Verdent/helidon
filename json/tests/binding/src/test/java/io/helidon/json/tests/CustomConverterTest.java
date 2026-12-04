@@ -111,6 +111,31 @@ public class CustomConverterTest {
         assertThat(bindingMethod.deserialize(jsonBinding, expected, CustomFieldDeserializer.class), is(expectedDeserialized));
     }
 
+    @ParameterizedTest
+    @EnumSource(BindingMethod.class)
+    void repeatedFieldsUseTheirConfiguredDecoderInEitherOrder(BindingMethod method) {
+        var binding = JsonBinding.builder().addDeserializer(new StringConverter() {
+            @Override
+            public String deserialize(JsonParser parser) {
+                return "binding " + parser.readString();
+            }
+
+            @Override
+            public String deserializeNull() {
+                return "binding null";
+            }
+        }).build();
+        var expected = new RepeatedStrings("binding a", "b_deserialized", "binding null");
+        String ordered = "{\"alpha\":\"a\",\"beta\":\"b\",\"gamma\":null}";
+        String reordered = "{\"alpha\":\"a\",\"gamma\":null,\"beta\":\"b\"}";
+        assertThat(method.deserialize(binding, ordered, RepeatedStrings.class), is(expected));
+        assertThat(method.deserialize(binding, reordered, RepeatedStrings.class), is(expected));
+        String otherFirst = "{\"beta\":\"b\",\"gamma\":null,\"alpha\":\"a\"}";
+        assertThat(method.deserialize(binding, otherFirst, RepeatedStrings.class), is(expected));
+        assertThat(method.deserialize(jsonBinding, ordered, RepeatedStrings.class),
+                   is(new RepeatedStrings("a", "b_deserialized", null)));
+    }
+
     static class StringConverter implements JsonConverter<String> {
         @Override
         public String deserialize(JsonParser parser) {
@@ -147,4 +172,8 @@ public class CustomConverterTest {
     record CustomFieldDeserializer(String fieldWithoutDeserializer,
                                    @Json.Deserializer(StringConverter.class) String fieldWithDeserializer) {
     }
+    @Json.Entity
+    record RepeatedStrings(String alpha, @Json.Deserializer(StringConverter.class) String beta, String gamma) {
+    }
+
 }

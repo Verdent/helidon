@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -1003,6 +1004,7 @@ class JsonConverterGenerator {
                     properties.stream().filter(not(JsonProperty::usedInBuilder)).forEach(p -> addPropertyVariable(method, p));
                 }
             }
+            declareReusedDeserializers(method, readers);
             PropertyReader first = readers.getFirst();
             valueWritingMethod(first.property(), method, hasCreator, hasBuilder, first.deserializer());
             readConsecutiveProperties(method, readers, hasCreator, hasBuilder, fieldNames, skipUnknown);
@@ -1012,6 +1014,20 @@ class JsonConverterGenerator {
             createFinalInstanceCreation(method, converterInfo, properties, hasCreator, creator.creatorKind(),
                                         creator, hasBuilder);
         });
+    }
+
+    private static void declareReusedDeserializers(Method.Builder method, List<PropertyReader> readers) {
+        Set<String> seen = new HashSet<>();
+        Set<String> reused = new TreeSet<>();
+        for (PropertyReader reader : readers) {
+            String field = reader.deserializer();
+            if (reader.property().deserializer().isEmpty() && !seen.add(field)) {
+                reused.add(field);
+            }
+        }
+        for (String field : reused) {
+            method.addContentLine("var " + field + " = this." + field + ";");
+        }
     }
 
     private static void propertyLoop(Method.Builder method,

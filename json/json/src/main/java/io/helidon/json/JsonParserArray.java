@@ -963,7 +963,7 @@ class JsonParserArray extends JsonTextParser {
         skipNumber();
         int length = currentIndex - start + 1;
         try {
-            BigInteger bigInteger = new BigInteger(new String(buffer, start, length, StandardCharsets.US_ASCII));
+            BigInteger bigInteger = bigIntegerValue(start, length);
             if (inString) {
                 ensure(1);
                 if (buffer[++currentIndex] != '"') {
@@ -974,6 +974,34 @@ class JsonParserArray extends JsonTextParser {
         } catch (NumberFormatException ex) {
             throw createException("Invalid number", ex);
         }
+    }
+
+    private BigInteger bigIntegerValue(int start, int length) {
+        int end = start + length;
+        if (length > 0) {
+            byte first = buffer[start];
+            int i = first == '-' || first == '+' ? start + 1 : start;
+            if (i < end && end - i <= 18) {
+                long value = 0;
+                int block;
+                while (end - i >= Long.BYTES && (block = parseEightDigits(i)) >= 0) {
+                    value = value * EIGHT_DIGITS + block;
+                    i += Long.BYTES;
+                }
+                while (i < end) {
+                    int digit = buffer[i] - '0';
+                    if (digit < 0 || digit > 9) {
+                        break;
+                    }
+                    value = value * 10 + digit;
+                    i++;
+                }
+                if (i == end) {
+                    return BigInteger.valueOf(first == '-' ? -value : value);
+                }
+            }
+        }
+        return new BigInteger(new String(buffer, start, length, StandardCharsets.US_ASCII));
     }
 
     @Override

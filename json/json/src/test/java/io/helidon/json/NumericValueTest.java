@@ -16,6 +16,7 @@
 
 package io.helidon.json;
 
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
@@ -745,6 +746,22 @@ class NumericValueTest {
         }
         assertThrows(JsonException.class, () -> JsonParser.create("9223372036854775808").readLong());
         assertThrows(JsonException.class, () -> JsonParser.create("-9223372036854775809").readLong());
+    }
+
+    @Test
+    void compactBigIntegerPreservesTheMagnitudeAndCursor() {
+        for (String token : Arrays.asList("0", "-0", "01234567", "+12345678", "-999999999999999999",
+                                          "9999999999999999999", "-123456789012345678901234567890")) {
+            for (String wire : Arrays.asList(token, "\"" + token + "\"")) {
+                var parser = JsonParser.create("[" + wire + ",1]");
+                parser.nextToken();
+                assertThat(parser.readBigInteger(), is(new BigInteger(token)));
+                assertThat(parser.nextToken(), is((byte) ','));
+            }
+        }
+        for (String invalid : Arrays.asList("1.0", "1e2", "\"-\"", "\"12x\"")) {
+            assertThrows(JsonException.class, () -> JsonParser.create(invalid).readBigInteger());
+        }
     }
 
 }

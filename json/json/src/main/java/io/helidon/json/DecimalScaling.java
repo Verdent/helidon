@@ -19,13 +19,12 @@ package io.helidon.json;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 
-import static io.helidon.json.JsonParserArray.POW10_DOUBLE_CACHE_SIZE;
-
 /**
  * Conversion of compact, positive decimal coefficients which would lose precision before scaling.
  */
 final class DecimalScaling {
-    private static final int MAX_EXPONENT = POW10_DOUBLE_CACHE_SIZE - 1;
+    // With at most 18 coefficient digits, all normal binary32 values use powers within this range.
+    static final int MAX_EXPONENT = 55;
     private static final long[] MULTIPLIERS = new long[2 * MAX_EXPONENT + 1];
     private static final int[] EXPONENTS = new int[MULTIPLIERS.length];
 
@@ -57,7 +56,10 @@ final class DecimalScaling {
         }
         int significand = (int) (high >>> discarded) + (remainder > midpoint ? 1 : 0);
         int binaryExponent = EXPONENTS[index] + Long.SIZE - zeros + discarded;
-        // The supported exponent range keeps every nonzero compact value above the subnormal range.
+        // Subnormal results need fewer significant bits. Let the JDK round them once from the original text.
+        if (binaryExponent < Float.MIN_EXPONENT - 23) {
+            return Float.parseFloat(new String(input, start, end - start, StandardCharsets.US_ASCII));
+        }
         float value = Math.scalb((float) significand, binaryExponent);
         return negative ? -value : value;
     }

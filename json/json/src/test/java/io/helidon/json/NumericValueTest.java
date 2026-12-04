@@ -732,7 +732,8 @@ class NumericValueTest {
     void floatRoundingUsesTheOriginalDecimalAtBinaryMidpoints(ParserMethod method) {
         for (String token : Arrays.asList("1.0000000596046448", "1.0000001788139343", "-1.0000000596046448",
                                           "7.00649232162408535461864791645e-46", "3.4028235677973366163753939546e38",
-                                          "-0.0", "1e-9999")) {
+                                          "11754943508222875e-54", "-11754943508222874e-54",
+                                          "34028235677973367e22", "34028235677973365e22", "-0.0", "1e-9999")) {
             JsonParser parser = method.createParser("[" + token + ",2]", 6);
             parser.nextToken();
             assertThat(Float.floatToRawIntBits(parser.readFloat()), is(Float.floatToRawIntBits(Float.parseFloat(token))));

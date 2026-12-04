@@ -604,6 +604,18 @@ class JsonParserArray extends JsonTextParser {
         int length = bufferLength;
         int nano = 0;
         int fractionDigits = 0;
+        if (length - index >= Long.BYTES) {
+            long chunk = word(bytes, index);
+            long digits = chunk - ASCII_ZEROES;
+            fractionDigits = Long.numberOfTrailingZeros(nonDigitMask(chunk, digits)) / Byte.SIZE;
+            if (fractionDigits == 0) {
+                return null;
+            }
+            // Shift the valid prefix into the low decimal places of an eight-digit integer.
+            long padded = digits << ((Long.BYTES - fractionDigits) * Byte.SIZE);
+            nano = combineEightDigits(padded);
+            index += fractionDigits;
+        }
         while (index < length && fractionDigits < 9) {
             int digit = Parsers.decimalDigit(bytes[index]);
             if (digit < 0) {

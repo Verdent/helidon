@@ -251,6 +251,30 @@ public class ArrayTest {
                    is(new float[] {-0.25F, 0, 1.25F}));
     }
 
+    @ParameterizedTest
+    @EnumSource(BindingMethod.class)
+    void shortArrayUsesConfiguredElementReader(BindingMethod method) {
+        JsonBinding custom = JsonBinding.builder().addDeserializer(new JsonDeserializer<Short>() {
+            @Override
+            public Short deserialize(JsonParser parser) {
+                return (short) (parser.readShort() + 10);
+            }
+
+            @Override
+            public Short deserializeNull() {
+                return (short) -5;
+            }
+
+            @Override
+            public GenericType<Short> type() {
+                return GenericType.create(short.class);
+            }
+        }).build();
+        assertThat(method.deserialize(custom, "[1, null, 2,3,4,5]", short[].class), is(new short[] {11, -5, 12, 13, 14, 15}));
+        assertThat(method.deserialize(jsonBinding, "[\"-32768\", null, 32767]", short[].class),
+                   is(new short[] {Short.MIN_VALUE, 0, Short.MAX_VALUE}));
+    }
+
     @Test
     void doubleArraySmile() {
         Double[] values = {-0.0, 3.25, null, Double.MIN_VALUE, Double.MAX_VALUE};

@@ -59,7 +59,11 @@ class ShortArrayConverter implements JsonConverter<short[]> {
         if (lastByte == ']') {
             return emptyArray;
         }
-        array[index++] = Deserializers.deserialize(parser, deserializer);
+        JsonDeserializer<Short> deserializer = this.deserializer;
+        PrimitiveShortConverter primitive = deserializer.getClass() == PrimitiveShortConverter.class
+                ? (PrimitiveShortConverter) deserializer
+                : null;
+        array[index++] = deserializeElement(parser, deserializer, primitive);
         lastByte = parser.nextToken();
         while (lastByte == ',') {
             if (index == array.length) {
@@ -68,7 +72,7 @@ class ShortArrayConverter implements JsonConverter<short[]> {
                 array = tmp;
             }
             parser.nextToken();
-            array[index++] = Deserializers.deserialize(parser, deserializer);
+            array[index++] = deserializeElement(parser, deserializer, primitive);
             lastByte = parser.nextToken();
         }
         if (lastByte != ']') {
@@ -91,5 +95,17 @@ class ShortArrayConverter implements JsonConverter<short[]> {
     @Override
     public GenericType<short[]> type() {
         return TYPE;
+    }
+
+    private static short deserializeElement(JsonParser parser,
+                                          JsonDeserializer<Short> deserializer,
+                                          PrimitiveShortConverter primitive) {
+        if (primitive == null) {
+            return Deserializers.deserialize(parser, deserializer);
+        }
+        if (parser.checkNull()) {
+            return primitive.deserializeNull();
+        }
+        return primitive.deserializeShort(parser);
     }
 }

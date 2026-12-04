@@ -42,6 +42,10 @@ class PrimitiveShortConverter implements JsonConverter<Short> {
 
     @Override
     public Short deserialize(JsonParser parser) {
+        return deserializeShort(parser);
+    }
+
+    short deserializeShort(JsonParser parser) {
         byte lastByte = parser.currentByte();
         if (lastByte == '\"') {
             parser.nextToken();

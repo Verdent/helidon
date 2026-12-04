@@ -20,6 +20,7 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.time.DateTimeException;
@@ -1179,10 +1180,15 @@ class JsonParserArray extends JsonTextParser {
         int start = currentIndex + 1;
         skipString();
         int length = currentIndex - start;
-        byte[] bytes = new byte[length];
-        System.arraycopy(buffer, start, bytes, 0, length);
         try {
-            return Base64.getDecoder().decode(bytes);
+            ByteBuffer decoded = Base64.getDecoder().decode(ByteBuffer.wrap(buffer, start, length));
+            if (decoded.hasArray() && decoded.arrayOffset() + decoded.position() == 0
+                    && decoded.remaining() == decoded.array().length) {
+                return decoded.array();
+            }
+            byte[] result = new byte[decoded.remaining()];
+            decoded.get(result);
+            return result;
         } catch (IllegalArgumentException e) {
             throw createException("Invalid Base64 value", e);
         }

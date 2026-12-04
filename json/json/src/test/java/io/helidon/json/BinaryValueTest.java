@@ -16,8 +16,10 @@
 
 package io.helidon.json;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
@@ -27,6 +29,17 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class BinaryValueTest {
+
+    @Test
+    void binarySliceReturnsIndependentDecodedBytes() {
+        byte[] source = "x\"AQID\"y".getBytes(StandardCharsets.US_ASCII);
+        var parser = JsonParser.create(source, 1, source.length - 2);
+        byte[] result = parser.readBinary();
+        assertThat(result, is(new byte[] {1, 2, 3}));
+        result[0] = 9;
+        assertThat(source[2], is((byte) 'A'));
+        assertThat(parser.hasNext(), is(false));
+    }
 
     @ParameterizedTest
     @EnumSource(ParserMethod.class)

@@ -19,6 +19,7 @@ package io.helidon.json;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 
 /**
@@ -62,6 +63,26 @@ abstract class JsonTextParser extends JsonParserBase {
 
     static long word(byte[] input, int position) {
         return (long) WORD.get(input, position);
+    }
+
+    static float narrowFloat(double value, byte[] input, int start, int end) {
+        double absolute = Math.abs(value);
+        boolean midpoint;
+        if (absolute >= Float.MIN_NORMAL) {
+            // Binary64 carries 29 more significand bits than binary32. Only a
+            // midpoint can round differently when the original decimal is rounded twice.
+            long discarded = Double.doubleToRawLongBits(value) & 0x1fff_ffffL;
+            midpoint = discarded == 0x1000_0000L && absolute < 0x1.0p128;
+        } else {
+            // Subnormal float values are spaced 2^-149 apart.
+            double halfSteps = absolute * 0x1.0p150;
+            int units = (int) halfSteps;
+            midpoint = (units & 1) != 0 && Double.compare(halfSteps, units) == 0;
+        }
+        if (midpoint) {
+            return Float.parseFloat(new String(input, start, end - start, StandardCharsets.US_ASCII));
+        }
+        return (float) value;
     }
 
     static int intWord(byte[] input, int position) {

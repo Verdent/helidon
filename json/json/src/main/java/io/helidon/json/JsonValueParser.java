@@ -204,7 +204,7 @@ class JsonValueParser extends JsonParserBase {
 
     @Override
     public float readFloat() {
-        return (float) readDouble();
+        return current.type() == JsonValueType.STRING ? (float) readDouble() : current.asNumber().floatValue();
     }
 
     @Override

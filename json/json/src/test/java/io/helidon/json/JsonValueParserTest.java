@@ -40,6 +40,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class JsonValueParserTest {
 
     @Test
+    void floatRoundingUsesTheExactTreeNumber() {
+        String token = "1.0000000596046448";
+        JsonNumber number = JsonNumber.create(new BigDecimal(token));
+        assertThat(Float.floatToRawIntBits(JsonParser.create(number).readFloat()),
+                   is(Float.floatToRawIntBits(Float.parseFloat(token))));
+    }
+
+    @Test
     void discardedTreeValidatesLazyStrings() {
         JsonString lazy = JsonString.create(new byte[] {'\\', 'x'});
         JsonArray nested = JsonArray.create(List.of(JsonObject.create(Map.of("name", lazy))));

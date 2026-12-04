@@ -726,6 +726,19 @@ class NumericValueTest {
         assertThat(parser.hasNext(), is(false));
     }
 
+    @ParameterizedTest
+    @EnumSource(ParserMethod.class)
+    void floatRoundingUsesTheOriginalDecimalAtBinaryMidpoints(ParserMethod method) {
+        for (String token : Arrays.asList("1.0000000596046448", "1.0000001788139343", "-1.0000000596046448",
+                                          "7.00649232162408535461864791645e-46", "3.4028235677973366163753939546e38",
+                                          "-0.0", "1e-9999")) {
+            JsonParser parser = method.createParser("[" + token + ",2]", 6);
+            parser.nextToken();
+            assertThat(Float.floatToRawIntBits(parser.readFloat()), is(Float.floatToRawIntBits(Float.parseFloat(token))));
+            assertThat(parser.nextToken(), is((byte) ','));
+        }
+    }
+
     @Test
     void packedLongDigitsRespectSliceAndSeparatorBoundaries() {
         String digits = "1234567890123456789";

@@ -781,7 +781,9 @@ class JsonParserArray extends JsonTextParser {
 
     @Override
     public float readFloat() {
-        return (float) readDouble();
+        int start = currentIndex;
+        double value = readDouble();
+        return narrowFloat(value, buffer, start, currentIndex + 1);
     }
 
     @Override

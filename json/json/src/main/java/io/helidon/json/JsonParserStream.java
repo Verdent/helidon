@@ -345,7 +345,8 @@ final class JsonParserStream extends JsonTextParser {
 
     @Override
     public float readFloat() {
-        return (float) readDouble();
+        double value = readDouble();
+        return narrowFloat(value, buffer, jsonValueStart, currentIndex + 1);
     }
 
     @Override

@@ -552,7 +552,7 @@ abstract class JsonTextParser extends JsonParserBase {
         return second >= 0 && Character.isLowSurrogate((char) second) ? 12 : 0;
     }
 
-    private static int escapedCodeUnit(byte[] input, int position) {
+    static int escapedCodeUnit(byte[] input, int position) {
         return (Parsers.hexPair(input[position], input[position + 1]) << Byte.SIZE)
                 | Parsers.hexPair(input[position + 2], input[position + 3]);
     }

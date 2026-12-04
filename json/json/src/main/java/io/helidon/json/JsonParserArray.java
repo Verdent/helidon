@@ -1686,11 +1686,16 @@ class JsonParserArray extends JsonTextParser {
             return '\r';
         case 'u':
             ensure(4); // Need 4 hex digits
-            char tmp = (char) (
-                    (Parsers.translateHex(buffer[++currentIndex], this) << 12)
-                            + (Parsers.translateHex(buffer[++currentIndex], this) << 8)
-                            + (Parsers.translateHex(buffer[++currentIndex], this) << 4)
-                            + Parsers.translateHex(buffer[++currentIndex], this));
+            int codeUnit = escapedCodeUnit(buffer, currentIndex + 1);
+            if (codeUnit < 0) {
+                // Use the ordinary digit decoder to report the first invalid input byte.
+                for (int i = 0; i < 4; i++) {
+                    Parsers.translateHex(buffer[++currentIndex], this);
+                }
+            } else {
+                currentIndex += 4;
+            }
+            char tmp = (char) codeUnit;
             // Handle JSON's UTF-16 surrogate pair encoding (\\uXXXX\\uYYYY for code points > U+FFFF)
             if (Character.isHighSurrogate(tmp)) {
                 // High surrogate: must be followed by a low surrogate

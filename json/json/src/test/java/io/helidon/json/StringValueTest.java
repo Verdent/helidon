@@ -574,6 +574,17 @@ class StringValueTest {
         assertThat(parser.hasNext(), is(false));
     }
 
+    @Test
+    void reportsTheFirstInvalidUnicodeEscapeDigit() {
+        for (int i = 0; i < 4; i++) {
+            String digits = "0Aa9";
+            String invalid = digits.substring(0, i) + "g" + digits.substring(i + 1);
+            var parser = JsonParser.create("\"\\u" + invalid + "\"");
+            assertThrows(JsonException.class, parser::readString);
+            assertThat(parser.currentByte(), is((byte) 'g'));
+        }
+    }
+
     // Error case tests
     @ParameterizedTest
     @EnumSource(ParserMethod.class)

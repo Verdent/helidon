@@ -292,8 +292,12 @@ abstract class JsonTextParser extends JsonParserBase {
             stringPosition(position + 1);
             return END_OBJECT;
         }
-        if (remaining > 2 && input[position + 1] == ',' && input[position + 2] == '"') {
-            return readProperty(matcher, input, position + 2, limit);
+        if (remaining > 2 && input[position + 1] == ',') {
+            int quote = position + 2;
+            if (input[quote] == '"') {
+                return readProperty(matcher, input, quote, limit);
+            }
+            return nextSpacedProperty(matcher, input, quote, limit);
         }
         return Parsers.nextProperty(this, matcher);
     }
@@ -598,6 +602,21 @@ abstract class JsonTextParser extends JsonParserBase {
         }
         return first <= 0xf4 && (bytes & 0xc0c0c000) == 0x80808000
                 && (first != 0xf0 || second >= 0x90) && (first != 0xf4 || second < 0x90) ? 4 : 0;
+    }
+
+    private int nextSpacedProperty(JsonStringMatcher matcher, byte[] input, int quote, int limit) {
+        if (input[quote] == ' ' && limit - quote > 1 && input[quote + 1] == '"') {
+            quote++;
+        } else {
+            while (quote < limit && JsonParserArray.WHITESPACE_CHARS[input[quote] & 0xff]) {
+                quote++;
+            }
+            if (quote == limit || input[quote] != '"') {
+                return Parsers.nextProperty(this, matcher);
+            }
+        }
+        stringPosition(quote);
+        return readProperty(matcher, input, quote, limit);
     }
 
     private void requireDigit(byte b) {

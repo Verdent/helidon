@@ -596,7 +596,7 @@ class JsonStringMatcherTest {
             parser.nextToken();
             assertThrows(JsonException.class, () -> parser.readProperty(matcher));
         }
-        for (String tail : List.of(",}", " \"b\":2}", ",1:2}", ",\"b\" 2}", ",\"b\":", ",")) {
+        for (String tail : List.of(",}", " \"b\":2}", ",1:2}", ",\"b\" 2}", ",\"b\":", ",", ", \f\"b\":2}")) {
             JsonParser parser = method.createParser("{\"a\":1" + tail, 6);
             assertThat(parser.nextToken(), is((byte) '"'));
             assertThat(parser.readProperty(matcher), is(0));
@@ -636,18 +636,22 @@ class JsonStringMatcherTest {
         assertThat(complete.nextProperty(matcher), is(JsonParser.END_OBJECT));
     }
 
-    @Test
-    void subsequentPropertyHonorsTheLogicalArraySlice() {
-        byte[] bytes = "xx{\"a\":1,\"a\":2}xx".getBytes(StandardCharsets.UTF_8);
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "\r\n\t "})
+    void subsequentPropertyHonorsTheLogicalArraySlice(String whitespace) {
+        String first = "{\"a\":1";
+        String header = first + "," + whitespace + "\"a\":";
+        String document = header + "2}";
+        byte[] bytes = ("xx" + document + "xx").getBytes(StandardCharsets.UTF_8);
         JsonStringMatcher matcher = JsonStringMatcher.create("a");
-        for (int length = 6; length < 12; length++) {
+        for (int length = first.length(); length <= header.length(); length++) {
             JsonParser parser = JsonParser.create(bytes, 2, length);
             parser.nextToken();
             assertThat(parser.readProperty(matcher), is(0));
             assertThat(parser.readInt(), is(1));
             assertThrows(JsonException.class, () -> parser.nextProperty(matcher));
         }
-        JsonParser complete = JsonParser.create(bytes, 2, 13);
+        JsonParser complete = JsonParser.create(bytes, 2, document.length());
         complete.nextToken();
         assertThat(complete.readProperty(matcher), is(0));
         assertThat(complete.readInt(), is(1));

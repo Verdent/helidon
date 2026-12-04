@@ -2665,6 +2665,16 @@ class JsonParserArray extends JsonTextParser {
                     return negative ? -0.0F : 0.0F;
                 }
                 int adjusted = (subtract ? -power : power) - scale;
+                // Each operand is exactly representable, so the float operation rounds only the final result.
+                if (coefficient <= (1 << 24) && adjusted >= -10 && adjusted <= 10) {
+                    float value = coefficient;
+                    if (adjusted < 0) {
+                        value /= (float) POW10_DOUBLE_CACHE[-adjusted];
+                    } else {
+                        value *= (float) POW10_DOUBLE_CACHE[adjusted];
+                    }
+                    return negative ? -value : value;
+                }
                 if (adjusted >= -DecimalScaling.MAX_EXPONENT && adjusted <= DecimalScaling.MAX_EXPONENT) {
                     return DecimalScaling.toFloat(coefficient, adjusted, negative, bytes, start, index);
                 }

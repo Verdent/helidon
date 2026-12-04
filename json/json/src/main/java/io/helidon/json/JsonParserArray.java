@@ -1630,7 +1630,8 @@ class JsonParserArray extends JsonTextParser {
 
     void skipString() {
         boolean isEscaped = false;
-        for (int index = this.currentIndex + 1; index < this.bufferLength; index++) {
+        int start = nextPlainStringEvent(buffer, currentIndex + 1, bufferLength);
+        for (int index = start; index < this.bufferLength; index++) {
             byte b = this.buffer[index];
             if (b == '\\') {
                 isEscaped = !isEscaped;

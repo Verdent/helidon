@@ -585,6 +585,17 @@ class StringValueTest {
         }
     }
 
+    @Test
+    void rawStringScanHonorsEscapesAndTheLogicalEnd() {
+        String wire = "\"abcdefghijk\\\"continued\"";
+        byte[] source = ("p" + wire + ",2").getBytes(StandardCharsets.US_ASCII);
+        var parser = JsonParser.create(source, 1, source.length - 1);
+        assertThat(parser.readJsonString().value(), is("abcdefghijk\"continued"));
+        assertThat(parser.nextToken(), is((byte) ','));
+        var truncated = JsonParser.create(source, 1, wire.length() - 1);
+        assertThrows(JsonException.class, truncated::readJsonString);
+    }
+
     // Error case tests
     @ParameterizedTest
     @EnumSource(ParserMethod.class)

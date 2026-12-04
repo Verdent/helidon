@@ -800,10 +800,26 @@ class JsonParserArray extends JsonTextParser {
         }
         long coefficient = digit;
         int i = first + 1;
-        int block;
-        while (bufferLength - i >= Long.BYTES && (block = parseEightDigits(i)) >= 0) {
+        int block = bufferLength - i >= Long.BYTES ? parseEightDigits(i) : -1;
+        if (block >= 0) {
             coefficient = coefficient * EIGHT_DIGITS + block;
             i += Long.BYTES;
+            while (bufferLength - i >= Long.BYTES) {
+                long chunk = (long) LONG_LE.get(buffer, i);
+                long digitsInWord = chunk - ASCII_ZEROES;
+                long stop = nonDigitMask(chunk, digitsInWord);
+                if (stop != 0) {
+                    int count = Long.numberOfTrailingZeros(stop) / Byte.SIZE;
+                    if (count != 0) {
+                        long padded = digitsInWord << ((Long.BYTES - count) * Byte.SIZE);
+                        coefficient = coefficient * POWERS_OF_TEN[count] + combineEightDigits(padded);
+                        i += count;
+                    }
+                    break;
+                }
+                coefficient = coefficient * EIGHT_DIGITS + combineEightDigits(digitsInWord);
+                i += Long.BYTES;
+            }
         }
         while (i < bufferLength && (digit = buffer[i] - '0') >= 0 && digit <= 9) {
             coefficient = coefficient * 10 + digit;

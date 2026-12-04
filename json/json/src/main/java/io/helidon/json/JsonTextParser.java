@@ -289,6 +289,9 @@ abstract class JsonTextParser extends JsonParserBase {
                 int end = start + (int) (hit >>> Integer.SIZE);
                 if (limit - end > 2 && input[end + 1] == ':' && !JsonParserArray.WHITESPACE_CHARS[input[end + 2] & 0xff]) {
                     stringPosition(end + 2);
+                } else if (limit - end > 3 && input[end + 1] == ':' && input[end + 2] == ' '
+                        && !JsonParserArray.WHITESPACE_CHARS[input[end + 3] & 0xff]) {
+                    stringPosition(end + 3);
                 } else {
                     stringPosition(end);
                     Parsers.propertyValue(this);

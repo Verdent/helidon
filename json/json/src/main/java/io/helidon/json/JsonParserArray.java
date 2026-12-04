@@ -1008,46 +1008,52 @@ class JsonParserArray extends JsonTextParser {
             currentIndex = i - 1;
             return BigInteger.valueOf(first == '-' ? -value : value);
         }
-        // Keep the full token for the exact JDK conversion, continuing from the already inspected prefix.
-        currentIndex = i;
-        skipNumber();
-        int tokenEnd = currentIndex + 1;
-        int magnitudeStart = buffer[start] == '-' || buffer[start] == '+' ? start + 1 : start;
-        int digitCount = tokenEnd - magnitudeStart;
-        if (digitCount >= 19 && digitCount <= 38) {
-            BigInteger result = wideBigInteger(magnitudeStart, tokenEnd, buffer[start] == '-');
-            if (result != null) {
-                return result;
-            }
+        if (i - digitsStart == 18 && buffer[i] >= '0' && buffer[i] <= '9') {
+            return wideBigInteger(start, i, value, first == '-');
         }
-        return new BigInteger(new String(buffer, start, tokenEnd - start, StandardCharsets.US_ASCII));
+        return fullBigInteger(start, i);
     }
 
-    private BigInteger wideBigInteger(int start, int end, boolean negative) {
-        long low = 0;
+    private BigInteger fullBigInteger(int start, int index) {
+        currentIndex = index;
+        skipNumber();
+        return new BigInteger(new String(buffer, start, currentIndex - start + 1, StandardCharsets.US_ASCII));
+    }
+
+    private BigInteger wideBigInteger(int start, int index, long low, boolean negative) {
+        // The first 18 digits are already in low. Another 20 still fit in two words.
+        int limit = index + Math.min(bufferLength - index, 20);
         long high = 0;
-        int i = start;
-        int firstEnd = start + (end - start) % Long.BYTES;
-        while (i < firstEnd) {
-            int digit = buffer[i++] - '0';
-            if (digit < 0 || digit > 9) {
-                return null;
-            }
-            low = low * 10 + digit;
-        }
-        // Up to 38 decimal digits fit in two words. Carry both the product and the addition.
-        while (i < end) {
-            int group = parseEightDigits(i);
-            if (group < 0) {
-                return null;
-            }
+        int group;
+        while (limit - index >= Long.BYTES && (group = parseEightDigits(index)) >= 0) {
             high = high * EIGHT_DIGITS + Math.unsignedMultiplyHigh(low, EIGHT_DIGITS);
             low = low * EIGHT_DIGITS + group;
             if (Long.compareUnsigned(low, group) < 0) {
                 high++;
             }
-            i += Long.BYTES;
+            index += Long.BYTES;
         }
+        // A short final block contains at most seven digits.
+        int factor = 1;
+        int tail = 0;
+        while (index < limit) {
+            int digit = buffer[index] - '0';
+            if (digit < 0 || digit > 9) {
+                break;
+            }
+            tail = tail * 10 + digit;
+            factor *= 10;
+            index++;
+        }
+        if (index < bufferLength && (buffer[index] < 0 || VALID_NUMBER_PARTS[buffer[index]])) {
+            return fullBigInteger(start, index);
+        }
+        high = high * factor + Math.unsignedMultiplyHigh(low, factor);
+        low = low * factor + tail;
+        if (Long.compareUnsigned(low, tail) < 0) {
+            high++;
+        }
+        currentIndex = index - 1;
         if (high == 0 && low >= 0) {
             return BigInteger.valueOf(negative ? -low : low);
         }

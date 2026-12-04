@@ -764,6 +764,23 @@ class NumericValueTest {
     }
 
     @Test
+    void wideDecimalsRetainScaleAcrossTheUnsignedLongBoundary() {
+        for (String token : Arrays.asList("9223372036854775808.000", "-18446744073709551616.00",
+                                          "0.9999999999999999999999999999999999999e7",
+                                          "99999999999999999999.999999999999999999",
+                                          "999999999999999999999.999999999999999999")) {
+            var parser = JsonParser.create("[" + token + ",2]");
+            parser.nextToken();
+            assertThat(parser.readBigDecimal(), is(new BigDecimal(token)));
+            assertThat(parser.nextToken(), is((byte) ','));
+        }
+        for (String token : Arrays.asList("12345678901234567890.0.2", "12345678901234567890.0e+",
+                                          "9999999999999999999e3e3")) {
+            assertThrows(JsonException.class, () -> JsonParser.create(token).readBigDecimal());
+        }
+    }
+
+    @Test
     void packedLongDigitsRespectSliceAndSeparatorBoundaries() {
         String digits = "1234567890123456789";
         for (int length = 1; length <= digits.length(); length++) {

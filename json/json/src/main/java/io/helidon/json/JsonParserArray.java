@@ -1072,13 +1072,7 @@ class JsonParserArray extends JsonTextParser {
             high++;
         }
         currentIndex = index - 1;
-        if (high == 0 && low >= 0) {
-            return BigInteger.valueOf(negative ? -low : low);
-        }
-        byte[] magnitude = new byte[2 * Long.BYTES];
-        LONG_LE.set(magnitude, 0, Long.reverseBytes(high));
-        LONG_LE.set(magnitude, Long.BYTES, Long.reverseBytes(low));
-        return new BigInteger(negative ? -1 : 1, magnitude);
+        return bigIntegerMagnitude(high, low, negative);
     }
 
     @Override
@@ -1087,29 +1081,36 @@ class JsonParserArray extends JsonTextParser {
         if (compactValue != null) {
             return compactValue;
         }
+        if (buffer[currentIndex] != '"') {
+            BigDecimal wide = wideDecimalValue(currentIndex, bufferLength);
+            if (wide != null) {
+                return wide;
+            }
+        }
+
         boolean inString = false;
         if (buffer[currentIndex] == '"') {
             ensure(1);
             currentIndex++;
             inString = true;
         }
-        char[] chars = readNumberAsCharArray();
-        char first = chars[0];
-        char last = chars[chars.length - 1];
+        int length = copyNumberToStringBuffer();
+        char first = stringBuffer[0];
+        char last = stringBuffer[length - 1];
         if (first == '.') {
             throw createException("Invalid number: leading decimal point");
         } else if (last == '.') {
             throw createException("Invalid number: trailing decimal point");
         } else if (first == '+') {
             throw createException("Invalid number: leading plus sign");
-        } else if (first == '-' && chars.length > 1) {
-            char second = chars[1];
+        } else if (first == '-' && length > 1) {
+            char second = stringBuffer[1];
             if (second == '.') {
                 throw createException("Invalid number: leading minus sign followed by decimal point");
             }
         }
         try {
-            BigDecimal bigDecimal = new BigDecimal(chars);
+            BigDecimal bigDecimal = new BigDecimal(stringBuffer, 0, length);
             if (inString) {
                 ensure(1);
                 if (buffer[++currentIndex] != '"') {
@@ -1133,44 +1134,40 @@ class JsonParserArray extends JsonTextParser {
             return null;
         }
 
-        long limit = negative ? Long.MIN_VALUE : -Long.MAX_VALUE;
-        long multiplyLimit = limit / 10;
-        long unscaledValue = 0;
-        int scale = 0;
-        boolean fraction = false;
-        while (index < bufferLength) {
+        int first = index;
+        int limit = index + Math.min(bufferLength - index, 19);
+        long coefficient = 0;
+        int fraction = -1;
+        while (index < limit) {
             b = buffer[index];
             if (b >= '0' && b <= '9') {
-                int digit = b - '0';
-                if (unscaledValue < multiplyLimit) {
-                    return null;
-                }
-                unscaledValue *= 10;
-                if (unscaledValue < limit + digit) {
-                    return null;
-                }
-                unscaledValue -= digit;
-                if (fraction) {
-                    scale++;
-                }
+                coefficient = coefficient * 10 + (b - '0');
                 index++;
-            } else if (b == '.' && !fraction) {
-                fraction = true;
-                index++;
-                if (index == bufferLength || buffer[index] < '0' || buffer[index] > '9') {
-                    return null;
-                }
-            } else if (b == 'e' || b == 'E') {
-                return compactDecimalExponent(index + 1, negative ? unscaledValue : -unscaledValue, scale);
+            } else if (b == '.' && fraction < 0 && index + 1 < bufferLength
+                    && buffer[index + 1] >= '0' && buffer[index + 1] <= '9') {
+                fraction = ++index;
             } else {
-                if (b < 0 || VALID_NUMBER_PARTS[b]) {
-                    return null;
-                }
                 break;
             }
         }
+        // Nineteen digits fit in an unsigned long; only this boundary needs a signed magnitude check.
+        if (index - first == 19 && fraction < 0
+                && Long.compareUnsigned(coefficient, negative ? Long.MIN_VALUE : Long.MAX_VALUE) > 0) {
+            return null;
+        }
+        long signed = negative ? -coefficient : coefficient;
+        int scale = fraction < 0 ? 0 : index - fraction;
+        if (index < bufferLength) {
+            b = buffer[index];
+            if (b == 'e' || b == 'E') {
+                return compactDecimalExponent(index + 1, signed, scale);
+            }
+            if (b < 0 || VALID_NUMBER_PARTS[b]) {
+                return null;
+            }
+        }
         currentIndex = index - 1;
-        return BigDecimal.valueOf(negative ? unscaledValue : -unscaledValue, scale);
+        return BigDecimal.valueOf(signed, scale);
     }
 
     @Override
@@ -1773,45 +1770,6 @@ class JsonParserArray extends JsonTextParser {
         increaseStringBuffer(stringBufferLength * 2);
     }
 
-    private char[] readNumberAsCharArray() {
-        ensureStringBuffer();
-        int readableBytes = bufferLength - currentIndex;
-        int firstRun = Math.min(stringBufferLength, readableBytes);
-        stringBuffer[0] = (char) currentByte();
-        int stringBuffIndex = 1;
-        byte b;
-        for (; stringBuffIndex < firstRun; stringBuffIndex++) {
-            b = this.buffer[++currentIndex];
-            if (!VALID_NUMBER_PARTS[b]) {
-                currentIndex--;
-                char[] chars = new char[stringBuffIndex];
-                System.arraycopy(stringBuffer, 0, chars, 0, stringBuffIndex);
-                return chars;
-            }
-            stringBuffer[stringBuffIndex] = (char) b;
-        }
-        if (stringBuffIndex == stringBufferLength) {
-            increaseStringBuffer();
-        }
-
-        while (hasNext()) {
-            b = readNextByte();
-            if (!VALID_NUMBER_PARTS[b]) {
-                currentIndex--;
-                char[] chars = new char[stringBuffIndex];
-                System.arraycopy(stringBuffer, 0, chars, 0, stringBuffIndex);
-                return chars;
-            }
-            stringBuffer[stringBuffIndex++] = (char) b;
-            if (stringBuffIndex == stringBufferLength) {
-                increaseStringBuffer();
-            }
-        }
-        char[] chars = new char[stringBuffIndex];
-        System.arraycopy(stringBuffer, 0, chars, 0, stringBuffIndex);
-        return chars;
-    }
-
     private void increaseStringBuffer(int size) {
         stringBufferLength = size;
         char[] newBuf = new char[stringBufferLength];
@@ -2324,6 +2282,16 @@ class JsonParserArray extends JsonTextParser {
         return combineEightDigits(digits);
     }
 
+    private static BigInteger bigIntegerMagnitude(long high, long low, boolean negative) {
+        if (high == 0 && low >= 0) {
+            return BigInteger.valueOf(negative ? -low : low);
+        }
+        byte[] magnitude = new byte[2 * Long.BYTES];
+        LONG_LE.set(magnitude, 0, Long.reverseBytes(high));
+        LONG_LE.set(magnitude, Long.BYTES, Long.reverseBytes(low));
+        return new BigInteger(negative ? -1 : 1, magnitude);
+    }
+
     private static long nonDigitMask(long chunk, long digits) {
         return (digits | (ASCII_NINES - chunk)) & BYTE_HIGH_BITS;
     }
@@ -2351,6 +2319,129 @@ class JsonParserArray extends JsonTextParser {
             }
         }
         skipLiteralSlow();
+    }
+
+    private int copyNumberToStringBuffer() {
+        ensureStringBuffer();
+        int readableBytes = bufferLength - currentIndex;
+        int firstRun = Math.min(stringBufferLength, readableBytes);
+        stringBuffer[0] = (char) currentByte();
+        int stringBuffIndex = 1;
+        byte b;
+        for (; stringBuffIndex < firstRun; stringBuffIndex++) {
+            b = this.buffer[++currentIndex];
+            if (!VALID_NUMBER_PARTS[b]) {
+                currentIndex--;
+                return stringBuffIndex;
+            }
+            stringBuffer[stringBuffIndex] = (char) b;
+        }
+        if (stringBuffIndex == stringBufferLength) {
+            increaseStringBuffer();
+        }
+
+        while (hasNext()) {
+            b = readNextByte();
+            if (!VALID_NUMBER_PARTS[b]) {
+                currentIndex--;
+                return stringBuffIndex;
+            }
+            stringBuffer[stringBuffIndex++] = (char) b;
+            if (stringBuffIndex == stringBufferLength) {
+                increaseStringBuffer();
+            }
+        }
+        return stringBuffIndex;
+    }
+
+    private BigDecimal wideDecimalValue(int start, int end) {
+        boolean negative = buffer[start] == '-';
+        int index = negative ? start + 1 : start;
+        if (end - index < 19 || buffer[index] < '0' || buffer[index] > '9') {
+            return null;
+        }
+        long high = 0;
+        long low = 0;
+        int digits = 0;
+        int scale = 0;
+        boolean fraction = false;
+        while (index < end) {
+            int count;
+            int group;
+            if (end - index >= Long.BYTES) {
+                long chunk = (long) LONG_LE.get(buffer, index);
+                long word = chunk - ASCII_ZEROES;
+                long stop = nonDigitMask(chunk, word);
+                count = Long.numberOfTrailingZeros(stop) / Byte.SIZE;
+                group = count == 0 ? 0 : combineEightDigits(word << ((Long.BYTES - count) * Byte.SIZE));
+            } else {
+                count = 0;
+                group = 0;
+                while (index + count < end) {
+                    int digit = buffer[index + count] - '0';
+                    if (digit < 0 || digit > 9) {
+                        break;
+                    }
+                    group = group * 10 + digit;
+                    count++;
+                }
+            }
+            if (count == 0) {
+                if (!fraction && buffer[index] == '.' && index + 1 < end
+                        && buffer[index + 1] >= '0' && buffer[index + 1] <= '9') {
+                    fraction = true;
+                    index++;
+                    continue;
+                }
+                break;
+            }
+            digits += count;
+            if (digits > 38) {
+                return null;
+            }
+            long factor = count == Long.BYTES ? EIGHT_DIGITS : POWERS_OF_TEN[count];
+            high = high * factor + Math.unsignedMultiplyHigh(low, factor);
+            low = low * factor + group;
+            if (Long.compareUnsigned(low, group) < 0) {
+                high++;
+            }
+            if (fraction) {
+                scale += count;
+            }
+            index += count;
+        }
+        if (digits < 19) {
+            return null;
+        }
+        if (index < end && (buffer[index] == 'e' || buffer[index] == 'E')) {
+            index++;
+            boolean subtract = index < end && buffer[index] == '-';
+            if (subtract || (index < end && buffer[index] == '+')) {
+                index++;
+            }
+            int first = index;
+            int exponent = 0;
+            while (index < end) {
+                int digit = buffer[index] - '0';
+                if (digit < 0 || digit > 9) {
+                    break;
+                }
+                if (index - first >= 9) {
+                    return null;
+                }
+                exponent = exponent * 10 + digit;
+                index++;
+            }
+            if (index == first) {
+                return null;
+            }
+            scale += subtract ? exponent : -exponent;
+        }
+        if (index < end && (buffer[index] < 0 || VALID_NUMBER_PARTS[buffer[index]])) {
+            return null;
+        }
+        currentIndex = index - 1;
+        return new BigDecimal(bigIntegerMagnitude(high, low, negative), scale);
     }
 
     private BigDecimal compactDecimalExponent(int index, long coefficient, int scale) {

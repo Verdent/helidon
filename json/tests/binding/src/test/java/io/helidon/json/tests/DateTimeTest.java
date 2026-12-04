@@ -214,6 +214,19 @@ public class DateTimeTest {
 
     @ParameterizedTest
     @EnumSource(BindingMethod.class)
+    void instantOffsetBoundsAndDateChanges(BindingMethod method) {
+        for (String value : List.of("1970-01-01T00:00:00.123+00:15", "0000-01-01T00:00:00+18:00",
+                                    "2024-12-31T23:59:59.123456789-18:00", "2024-03-01T01:02:03+05:30:45")) {
+            assertThat(method.deserialize(jsonBinding, '"' + value + '"', Instant.class), is(Instant.parse(value)));
+        }
+        for (String offset : List.of("+18:01", "-19:00", "+05:60", "-0X:20", "+01:0Z")) {
+            String wire = '"' + "2024-01-01T00:00:00" + offset + '"';
+            assertThrows(JsonDecodingException.class, () -> method.deserialize(jsonBinding, wire, Instant.class));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(BindingMethod.class)
     void instantCanonicalFormsAndIsoFallbacks(BindingMethod method) {
         for (String value : List.of("1970-01-01T00:00:00Z", "1969-12-31T23:59:59.999Z",
                                     "0000-02-29T01:02:03.123456Z", "2000-02-29T23:59:59.123456789Z",

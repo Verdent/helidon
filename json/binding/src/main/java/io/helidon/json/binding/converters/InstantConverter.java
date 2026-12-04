@@ -18,8 +18,7 @@ package io.helidon.json.binding.converters;
 
 import java.time.DateTimeException;
 import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 
 import io.helidon.common.GenericType;
@@ -57,6 +56,9 @@ class InstantConverter implements JsonConverter<Instant> {
             String value = parser.readString();
             try {
                 Instant instant = canonicalUtc(value);
+                if (instant == null) {
+                    instant = canonicalOffset(value);
+                }
                 return instant == null ? Instant.parse(value) : instant;
             } catch (DateTimeParseException e) {
                 throw parser.createException("Invalid Instant value", e);
@@ -75,18 +77,44 @@ class InstantConverter implements JsonConverter<Instant> {
     private static Instant canonicalUtc(String value) {
         int length = value.length();
         if ((length != 20 && length != 24 && length != 27 && length != 30)
-                || value.charAt(length - 1) != 'Z' || value.charAt(4) != '-' || value.charAt(7) != '-'
-                || value.charAt(10) != 'T' || value.charAt(13) != ':' || value.charAt(16) != ':') {
+                || value.charAt(length - 1) != 'Z') {
+            return null;
+        }
+        return canonicalFields(value, length, 0);
+    }
+
+    private static Instant canonicalOffset(String value) {
+        int length = value.length();
+        if (length != 25 && length != 29 && length != 32 && length != 35) {
+            return null;
+        }
+        int suffix = length - 6;
+        char sign = value.charAt(suffix);
+        if ((sign != '+' && sign != '-') || value.charAt(suffix + 3) != ':') {
+            return null;
+        }
+        int hours = twoDigits(value, suffix + 1);
+        int minutes = twoDigits(value, suffix + 4);
+        if (hours < 0 || hours > 18 || minutes < 0 || minutes > 59 || (hours == 18 && minutes != 0)) {
+            return null;
+        }
+        int seconds = hours * 3600 + minutes * 60;
+        return canonicalFields(value, suffix + 1, sign == '-' ? -seconds : seconds);
+    }
+
+    private static Instant canonicalFields(String value, int length, int offsetSeconds) {
+        if (value.charAt(4) != '-' || value.charAt(7) != '-' || value.charAt(10) != 'T'
+                || value.charAt(13) != ':' || value.charAt(16) != ':') {
             return null;
         }
         int century = twoDigits(value, 0);
         int year = twoDigits(value, 2);
         int month = twoDigits(value, 5);
-        int day = twoDigits(value, 8);
+        int dayOfMonth = twoDigits(value, 8);
         int hour = twoDigits(value, 11);
         int minute = twoDigits(value, 14);
         int second = twoDigits(value, 17);
-        if ((century | year | month | day | hour | minute | second) < 0) {
+        if ((century | year | month | dayOfMonth | hour | minute | second) < 0) {
             return null;
         }
         int nanos = 0;
@@ -107,11 +135,15 @@ class InstantConverter implements JsonConverter<Instant> {
                 nanos *= 1_000;
             }
         }
+        if (hour > 23 || minute > 59 || second > 59) {
+            return null;
+        }
         try {
-            return LocalDateTime.of(century * 100 + year, month, day, hour, minute, second, nanos)
-                    .toInstant(ZoneOffset.UTC);
+            long day = LocalDate.of(century * 100 + year, month, dayOfMonth).toEpochDay();
+            long seconds = day * 86_400 + hour * 3600 + minute * 60 + second - offsetSeconds;
+            return Instant.ofEpochSecond(seconds, nanos);
         } catch (DateTimeException _) {
-            // The ISO instant parser also accepts leap seconds and midnight at the end of the day.
+            // Let the ISO parser report invalid calendar dates.
             return null;
         }
     }

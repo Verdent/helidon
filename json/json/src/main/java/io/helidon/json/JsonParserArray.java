@@ -688,15 +688,16 @@ class JsonParserArray extends JsonTextParser {
             return null;
         }
         byte[] bytes = buffer;
-        int year = Parsers.parseFourDigits(bytes, start);
-        int month = Parsers.parseTwoDigits(bytes, start + 5);
-        int day = Parsers.parseTwoDigits(bytes, start + 8);
+        long calendar = packedDatePairs(bytes, start);
         int hour = Parsers.parseTwoDigits(bytes, start + 11);
         int minute = Parsers.parseTwoDigits(bytes, start + 14);
-        if ((year | month | day | hour | minute) < 0) {
+        if ((calendar | hour | minute) < 0) {
             return null;
         }
         try {
+            int year = (int) (calendar & 0xFF) * 100 + (int) ((calendar >>> 16) & 0xFF);
+            int month = (int) ((calendar >>> 32) & 0xFF);
+            int day = (int) (calendar >>> 48);
             LocalDate date = LocalDate.of(year, month, day);
             LocalTime time = LocalTime.of(hour, minute, second, nano);
             T result = factory.create(date, time, offset);
@@ -705,6 +706,17 @@ class JsonParserArray extends JsonTextParser {
         } catch (DateTimeException e) {
             return null;
         }
+    }
+
+    private static long packedDatePairs(byte[] bytes, int start) {
+        // The separators in yyyy-MM-dd are already verified. Gather the eight calendar digits in order.
+        long first = word(bytes, start);
+        long last = word(bytes, start + 2);
+        long compact = (first & 0xFFFFFFFFL)
+                | ((first >>> Byte.SIZE) & 0x0000FFFF00000000L)
+                | (last & 0xFFFF000000000000L);
+        long digits = compact - ASCII_ZEROES;
+        return nonDigitMask(compact, digits) == 0 ? combineDigitPairs(digits) : -1;
     }
 
     private static Instant instantFromParts(LocalDate date, LocalTime time, ZoneOffset offset) {
@@ -2325,8 +2337,12 @@ class JsonParserArray extends JsonTextParser {
         return (digits | (ASCII_NINES - chunk)) & BYTE_HIGH_BITS;
     }
 
+    private static long combineDigitPairs(long digits) {
+        return (digits * 10 + (digits >>> Byte.SIZE)) & 0x00FF00FF00FF00FFL;
+    }
+
     private static int combineEightDigits(long digits) {
-        long pairs = (digits * 10 + (digits >>> 8)) & 0x00FF00FF00FF00FFL;
+        long pairs = combineDigitPairs(digits);
         long quads = (pairs * 100 + (pairs >>> 16)) & 0x0000FFFF0000FFFFL;
         return (int) ((quads & 0xFFFF) * 10_000 + (quads >>> 32));
     }

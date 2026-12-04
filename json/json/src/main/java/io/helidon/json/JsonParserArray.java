@@ -960,10 +960,8 @@ class JsonParserArray extends JsonTextParser {
             start = ++currentIndex;
             inString = true;
         }
-        skipNumber();
-        int length = currentIndex - start + 1;
         try {
-            BigInteger bigInteger = bigIntegerValue(start, length);
+            BigInteger bigInteger = bigIntegerValue(start);
             if (inString) {
                 ensure(1);
                 if (buffer[++currentIndex] != '"') {
@@ -976,32 +974,44 @@ class JsonParserArray extends JsonTextParser {
         }
     }
 
-    private BigInteger bigIntegerValue(int start, int length) {
-        int end = start + length;
-        if (length > 0) {
-            byte first = buffer[start];
-            int i = first == '-' || first == '+' ? start + 1 : start;
-            if (i < end && end - i <= 18) {
-                long value = 0;
-                int block;
-                while (end - i >= Long.BYTES && (block = parseEightDigits(i)) >= 0) {
-                    value = value * EIGHT_DIGITS + block;
-                    i += Long.BYTES;
+    private BigInteger bigIntegerValue(int start) {
+        byte first = buffer[start];
+        int digitsStart = first == '-' || first == '+' ? start + 1 : start;
+        int i = digitsStart;
+        long value = 0;
+        int limit = digitsStart + Math.min(bufferLength - digitsStart, 18);
+        while (limit - i >= Long.BYTES) {
+            long chunk = (long) LONG_LE.get(buffer, i);
+            long digits = chunk - ASCII_ZEROES;
+            long stop = nonDigitMask(chunk, digits);
+            if (stop != 0) {
+                int count = Long.numberOfTrailingZeros(stop) / Byte.SIZE;
+                if (count != 0) {
+                    long padded = digits << ((Long.BYTES - count) * Byte.SIZE);
+                    value = value * POWERS_OF_TEN[count] + combineEightDigits(padded);
+                    i += count;
                 }
-                while (i < end) {
-                    int digit = buffer[i] - '0';
-                    if (digit < 0 || digit > 9) {
-                        break;
-                    }
-                    value = value * 10 + digit;
-                    i++;
-                }
-                if (i == end) {
-                    return BigInteger.valueOf(first == '-' ? -value : value);
-                }
+                break;
             }
+            value = value * EIGHT_DIGITS + combineEightDigits(digits);
+            i += Long.BYTES;
         }
-        return new BigInteger(new String(buffer, start, length, StandardCharsets.US_ASCII));
+        while (i < limit) {
+            int digit = buffer[i] - '0';
+            if (digit < 0 || digit > 9) {
+                break;
+            }
+            value = value * 10 + digit;
+            i++;
+        }
+        if (i > digitsStart && (i == bufferLength || (buffer[i] >= 0 && !VALID_NUMBER_PARTS[buffer[i]]))) {
+            currentIndex = i - 1;
+            return BigInteger.valueOf(first == '-' ? -value : value);
+        }
+        // Keep the full token for the exact JDK conversion, continuing from the already inspected prefix.
+        currentIndex = i;
+        skipNumber();
+        return new BigInteger(new String(buffer, start, currentIndex - start + 1, StandardCharsets.US_ASCII));
     }
 
     @Override

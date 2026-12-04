@@ -2242,6 +2242,9 @@ class JsonParserArray extends JsonTextParser {
             }
             value = value * EIGHT_DIGITS + combineEightDigits(digits);
             i += Long.BYTES;
+            if (i == bufferLength || buffer[i] < '0' || buffer[i] > '9') {
+                return finishLong(start, i, value);
+            }
         }
         while (i < bufferLength) {
             int digit = buffer[i] - '0';

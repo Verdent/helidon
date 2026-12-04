@@ -740,6 +740,19 @@ class NumericValueTest {
     }
 
     @Test
+    void compactFloatScalingPreservesTheExactCoefficientBoundaries() {
+        for (long coefficient = (1L << 24) - 1; coefficient <= (1L << 24) + 1; coefficient++) {
+            for (int exponent : Arrays.asList(-11, -10, 0, 10, 11)) {
+                String token = "-" + coefficient + "e" + exponent;
+                var parser = JsonParser.create("[" + token + ",2]");
+                parser.nextToken();
+                assertThat(Float.floatToRawIntBits(parser.readFloat()), is(Float.floatToRawIntBits(Float.parseFloat(token))));
+                assertThat(parser.nextToken(), is((byte) ','));
+            }
+        }
+    }
+
+    @Test
     void packedLongDigitsRespectSliceAndSeparatorBoundaries() {
         String digits = "1234567890123456789";
         for (int length = 1; length <= digits.length(); length++) {

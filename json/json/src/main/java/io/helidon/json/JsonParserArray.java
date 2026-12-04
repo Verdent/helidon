@@ -781,9 +781,7 @@ class JsonParserArray extends JsonTextParser {
 
     @Override
     public float readFloat() {
-        int start = currentIndex;
-        double value = readDouble();
-        return narrowFloat(value, buffer, start, currentIndex + 1);
+        return PlainFloat.read(this);
     }
 
     @Override
@@ -2392,6 +2390,68 @@ class JsonParserArray extends JsonTextParser {
             }
         } finally {
             exitStructure();
+        }
+    }
+
+    private static final class PlainFloat {
+        private PlainFloat() {
+        }
+
+        private static float read(JsonParserArray parser) {
+            byte[] bytes = parser.buffer;
+            int start = parser.currentIndex;
+            int limit = parser.bufferLength;
+            boolean negative = bytes[start] == '-';
+            int first = negative ? start + 1 : start;
+            int index = first;
+            long coefficient = 0;
+            while (index < limit) {
+                int digit = bytes[index] - '0';
+                if (digit < 0 || digit > 9) {
+                    break;
+                }
+                coefficient = coefficient * 10 + digit;
+                index++;
+            }
+            if (index == first) {
+                return general(parser, start);
+            }
+            int digits = index - first;
+            int scale = 0;
+            if (index < limit && bytes[index] == '.') {
+                int fraction = ++index;
+                while (index < limit) {
+                    int digit = bytes[index] - '0';
+                    if (digit < 0 || digit > 9) {
+                        break;
+                    }
+                    coefficient = coefficient * 10 + digit;
+                    index++;
+                }
+                scale = index - fraction;
+                if (scale == 0) {
+                    return general(parser, start);
+                }
+                digits += scale;
+            }
+            if (index < limit && VALID_NUMBER_PARTS[bytes[index] & 0xff]) {
+                return general(parser, start);
+            }
+            parser.currentIndex = index - 1;
+            // Up to 18 digits fit in a signed long. These smaller coefficients and powers are exact as floats.
+            if (digits <= 18 && coefficient <= (1 << 24) && scale <= 10) {
+                float value = coefficient;
+                if (scale != 0) {
+                    value /= (float) POW10_DOUBLE_CACHE[scale];
+                }
+                return negative ? -value : value;
+            }
+            return Float.parseFloat(new String(bytes, start, index - start, StandardCharsets.US_ASCII));
+        }
+
+        private static float general(JsonParserArray parser, int start) {
+            double value = parser.readDouble();
+            return narrowFloat(value, parser.buffer, start, parser.currentIndex + 1);
         }
     }
 

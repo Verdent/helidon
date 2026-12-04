@@ -20,6 +20,7 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.Objects;
 import java.util.UUID;
@@ -154,6 +155,11 @@ public final class ObjectStartParser extends JsonParserBase {
     @Override
     public LocalDate readLocalDate() {
         return parser.readLocalDate();
+    }
+
+    @Override
+    public LocalDateTime readLocalDateTime() {
+        return parser.readLocalDateTime();
     }
 
     @Override

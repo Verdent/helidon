@@ -51,9 +51,8 @@ class LocalDateTimeConverter implements JsonConverter<LocalDateTime> {
     @Override
     public LocalDateTime deserialize(JsonParser parser) {
         if (parser.currentByte() == '"') {
-            String value = parser.readString();
             try {
-                return LocalDateTime.parse(value);
+                return parser.readLocalDateTime();
             } catch (DateTimeParseException e) {
                 throw parser.createException("Invalid LocalDateTime value", e);
             }

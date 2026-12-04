@@ -49,7 +49,6 @@ final class JsonBindingImpl implements JsonBinding, JsonBindingConfigurator {
     private final JsonBindingConfig config;
     private final int maxReplayBytes;
     private final Map<Class<?>, JsonSerializer<?>> initialIdentitySerializers = new IdentityHashMap<>();
-    private final Map<Class<?>, JsonDeserializer<?>> initialIdentityDeserializers = new IdentityHashMap<>();
     private final Map<Type, JsonSerializer<?>> initialSerializers = new HashMap<>();
     private final Map<Class<?>, JsonBindingFactory<?>> bindingFactories = new IdentityHashMap<>();
 
@@ -80,9 +79,7 @@ final class JsonBindingImpl implements JsonBinding, JsonBindingConfigurator {
         // Normalize generic tokens to their reflective type and keep the first registered decoder.
         for (JsonDeserializer<?> deserializer : config.deserializers()) {
             GenericType<?> type = deserializer.type();
-            if (readyDeserializers.putIfAbsent(type.type(), deserializer) == null && type.isClass()) {
-                initialIdentityDeserializers.put(type.rawType(), deserializer);
-            }
+            readyDeserializers.putIfAbsent(type.type(), deserializer);
         }
         // Initialize binding factories from config
         // Factories support multiple types, so register for each supported type
@@ -338,12 +335,7 @@ final class JsonBindingImpl implements JsonBinding, JsonBindingConfigurator {
     }
 
     @Override
-    @SuppressWarnings("unchecked")
     public <T> JsonDeserializer<T> deserializer(Class<T> type) {
-        JsonDeserializer<T> deserializer = (JsonDeserializer<T>) initialIdentityDeserializers.get(type);
-        if (deserializer != null) {
-            return deserializer;
-        }
         return runtimeDeserializer(type, type, null);
     }
 

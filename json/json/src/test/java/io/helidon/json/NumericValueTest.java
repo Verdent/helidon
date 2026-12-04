@@ -725,4 +725,26 @@ class NumericValueTest {
         assertThat(parser.hasNext(), is(false));
     }
 
+    @Test
+    void packedLongDigitsRespectSliceAndSeparatorBoundaries() {
+        String digits = "1234567890123456789";
+        for (int length = 1; length <= digits.length(); length++) {
+            for (String sign : Arrays.asList("", "-")) {
+                String token = sign + digits.substring(0, length);
+                long expected = Long.parseLong(token);
+                byte[] input = ("xx" + token + "12345678").getBytes(StandardCharsets.US_ASCII);
+                var slice = JsonParser.create(input, 2, token.length());
+                assertThat(slice.readLong(), is(expected));
+                assertThat(slice.hasNext(), is(false));
+
+                var parser = JsonParser.create("[" + token + ".0,12345678]");
+                parser.nextToken();
+                assertThat(parser.readLong(), is(expected));
+                assertThat(parser.nextToken(), is((byte) ','));
+            }
+        }
+        assertThrows(JsonException.class, () -> JsonParser.create("9223372036854775808").readLong());
+        assertThrows(JsonException.class, () -> JsonParser.create("-9223372036854775809").readLong());
+    }
+
 }

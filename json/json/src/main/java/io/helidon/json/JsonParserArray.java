@@ -2071,301 +2071,75 @@ class JsonParserArray extends JsonTextParser {
         throw createException("The number is too big for an int value");
     }
 
-    @SuppressWarnings("checkstyle:MethodLength")
     private long parseLong(boolean negative) {
-        if (currentIndex + 19 < bufferLength) {
-            return parseLongFast(negative);
+        int start = currentIndex;
+        if (start >= bufferLength) {
+            throw createException("Expected number");
         }
-        boolean hasNext = hasNext();
-        int digit1 = WHOLE_NUMBER_PARTS[currentByte()];
-        if (digit1 < 0) {
-            throw createException("Expected number", currentByte());
+        int first = buffer[start] - '0';
+        if (first < 0 || first > 9) {
+            throw createException("Expected number", buffer[start]);
         }
-        int digit2 = hasNext ? WHOLE_NUMBER_PARTS[readNextByte() & 0xFF] : -1;
-        if (digit2 < 0) {
-            if (hasNext) {
-                skipRemaining(digit2);
-            }
-            return digit1;
+        int i = start + 1;
+        if (i == bufferLength) {
+            return first;
         }
-        hasNext = hasNext();
-        int digit3 = hasNext ? WHOLE_NUMBER_PARTS[readNextByte() & 0xFF] : -1;
-        if (digit3 < 0) {
-            if (hasNext) {
-                skipRemaining(digit3);
-            }
-            return digit1 * 10L + digit2;
+        int second = buffer[i] - '0';
+        if (second < 0 || second > 9) {
+            return finishLong(start, i, first);
         }
-        hasNext = hasNext();
-        int digit4 = hasNext ? WHOLE_NUMBER_PARTS[readNextByte() & 0xFF] : -1;
-        if (digit4 < 0) {
-            if (hasNext) {
-                skipRemaining(digit4);
-            }
-            return digit1 * 100L + digit2 * 10L + digit3;
+        long value = first * 10 + second;
+        i++;
+        if (i == bufferLength || buffer[i] < '0' || buffer[i] > '9') {
+            return finishLong(start, i, value);
         }
-        hasNext = hasNext();
-        int digit5 = hasNext ? WHOLE_NUMBER_PARTS[readNextByte() & 0xFF] : -1;
-        if (digit5 < 0) {
-            if (hasNext) {
-                skipRemaining(digit5);
-            }
-            return digit1 * 1000L + digit2 * 100L + digit3 * 10L + digit4;
-        }
-        hasNext = hasNext();
-        int digit6 = hasNext ? WHOLE_NUMBER_PARTS[readNextByte() & 0xFF] : -1;
-        if (digit6 < 0) {
-            if (hasNext) {
-                skipRemaining(digit6);
-            }
-            return digit1 * 10000L + digit2 * 1000L + digit3 * 100L + digit4 * 10L + digit5;
-        }
-        hasNext = hasNext();
-        int digit7 = hasNext ? WHOLE_NUMBER_PARTS[readNextByte() & 0xFF] : -1;
-        if (digit7 < 0) {
-            if (hasNext) {
-                skipRemaining(digit7);
-            }
-            return digit1 * 100000L + digit2 * 10000L + digit3 * 1000L + digit4 * 100L + digit5 * 10L + digit6;
-        }
-        hasNext = hasNext();
-        int digit8 = hasNext ? WHOLE_NUMBER_PARTS[readNextByte() & 0xFF] : -1;
-        if (digit8 < 0) {
-            if (hasNext) {
-                skipRemaining(digit8);
-            }
-            return digit1 * 1000000L + digit2 * 100000L + digit3 * 10000L + digit4 * 1000L + digit5 * 100L + digit6 * 10L + digit7;
-        }
-        hasNext = hasNext();
-        int digit9 = hasNext ? WHOLE_NUMBER_PARTS[readNextByte() & 0xFF] : -1;
-        if (digit9 < 0) {
-            if (hasNext) {
-                skipRemaining(digit9);
-            }
-            return digit1 * 10000000L + digit2 * 1000000L + digit3 * 100000L + digit4 * 10000L + digit5 * 1000L + digit6 * 100L
-                    + digit7 * 10L + digit8;
-        }
-        hasNext = hasNext();
-        int digit10 = hasNext ? WHOLE_NUMBER_PARTS[readNextByte() & 0xFF] : -1;
-        if (digit10 < 0) {
-            if (hasNext) {
-                skipRemaining(digit10);
-            }
-            return digit1 * 100000000L
-                    + digit2 * 10000000L
-                    + digit3 * 1000000L
-                    + digit4 * 100000L
-                    + digit5 * 10000L
-                    + digit6 * 1000L
-                    + digit7 * 100L
-                    + digit8 * 10L
-                    + digit9;
-        }
-        hasNext = hasNext();
-        int digit11 = hasNext ? WHOLE_NUMBER_PARTS[readNextByte() & 0xFF] : -1;
-        if (digit11 < 0) {
-            if (hasNext) {
-                skipRemaining(digit11);
-            }
-            return digit1 * 1000000000L
-                    + digit2 * 100000000L
-                    + digit3 * 10000000L
-                    + digit4 * 1000000L
-                    + digit5 * 100000L
-                    + digit6 * 10000L
-                    + digit7 * 1000L
-                    + digit8 * 100L
-                    + digit9 * 10L
-                    + digit10;
-        }
-        hasNext = hasNext();
-        int digit12 = hasNext ? WHOLE_NUMBER_PARTS[readNextByte() & 0xFF] : -1;
-        if (digit12 < 0) {
-            if (hasNext) {
-                skipRemaining(digit12);
-            }
-            return digit1 * 10000000000L
-                    + digit2 * 1000000000L
-                    + digit3 * 100000000L
-                    + digit4 * 10000000L
-                    + digit5 * 1000000L
-                    + digit6 * 100000L
-                    + digit7 * 10000L
-                    + digit8 * 1000L
-                    + digit9 * 100L
-                    + digit10 * 10L
-                    + digit11;
-        }
-        hasNext = hasNext();
-        int digit13 = hasNext ? WHOLE_NUMBER_PARTS[readNextByte() & 0xFF] : -1;
-        if (digit13 < 0) {
-            if (hasNext) {
-                skipRemaining(digit13);
-            }
-            return digit1 * 100000000000L
-                    + digit2 * 10000000000L
-                    + digit3 * 1000000000L
-                    + digit4 * 100000000L
-                    + digit5 * 10000000L
-                    + digit6 * 1000000L
-                    + digit7 * 100000L
-                    + digit8 * 10000L
-                    + digit9 * 1000L
-                    + digit10 * 100L
-                    + digit11 * 10L
-                    + digit12;
-        }
-        hasNext = hasNext();
-        int digit14 = hasNext ? WHOLE_NUMBER_PARTS[readNextByte() & 0xFF] : -1;
-        if (digit14 < 0) {
-            if (hasNext) {
-                skipRemaining(digit14);
-            }
-            return digit1 * 1000000000000L
-                    + digit2 * 100000000000L
-                    + digit3 * 10000000000L
-                    + digit4 * 1000000000L
-                    + digit5 * 100000000L
-                    + digit6 * 10000000L
-                    + digit7 * 1000000L
-                    + digit8 * 100000L
-                    + digit9 * 10000L
-                    + digit10 * 1000L
-                    + digit11 * 100L
-                    + digit12 * 10L
-                    + digit13;
-        }
-        hasNext = hasNext();
-        int digit15 = hasNext ? WHOLE_NUMBER_PARTS[readNextByte() & 0xFF] : -1;
-        if (digit15 < 0) {
-            if (hasNext) {
-                skipRemaining(digit15);
-            }
-            return digit1 * 10000000000000L
-                    + digit2 * 1000000000000L
-                    + digit3 * 100000000000L
-                    + digit4 * 10000000000L
-                    + digit5 * 1000000000L
-                    + digit6 * 100000000L
-                    + digit7 * 10000000L
-                    + digit8 * 1000000L
-                    + digit9 * 100000L
-                    + digit10 * 10000L
-                    + digit11 * 1000L
-                    + digit12 * 100L
-                    + digit13 * 10L
-                    + digit14;
-        }
-        hasNext = hasNext();
-        int digit16 = hasNext ? WHOLE_NUMBER_PARTS[readNextByte() & 0xFF] : -1;
-        if (digit16 < 0) {
-            if (hasNext) {
-                skipRemaining(digit16);
-            }
-            return digit1 * 100000000000000L
-                    + digit2 * 10000000000000L
-                    + digit3 * 1000000000000L
-                    + digit4 * 100000000000L
-                    + digit5 * 10000000000L
-                    + digit6 * 1000000000L
-                    + digit7 * 100000000L
-                    + digit8 * 10000000L
-                    + digit9 * 1000000L
-                    + digit10 * 100000L
-                    + digit11 * 10000L
-                    + digit12 * 1000L
-                    + digit13 * 100L
-                    + digit14 * 10L
-                    + digit15;
-        }
-        hasNext = hasNext();
-        int digit17 = hasNext ? WHOLE_NUMBER_PARTS[readNextByte() & 0xFF] : -1;
-        if (digit17 < 0) {
-            if (hasNext) {
-                skipRemaining(digit17);
-            }
-            return digit1 * 1000000000000000L
-                    + digit2 * 100000000000000L
-                    + digit3 * 10000000000000L
-                    + digit4 * 1000000000000L
-                    + digit5 * 100000000000L
-                    + digit6 * 10000000000L
-                    + digit7 * 1000000000L
-                    + digit8 * 100000000L
-                    + digit9 * 10000000L
-                    + digit10 * 1000000L
-                    + digit11 * 100000L
-                    + digit12 * 10000L
-                    + digit13 * 1000L
-                    + digit14 * 100L
-                    + digit15 * 10L
-                    + digit16;
-        }
-        hasNext = hasNext();
-        int digit18 = hasNext ? WHOLE_NUMBER_PARTS[readNextByte() & 0xFF] : -1;
-        if (digit18 < 0) {
-            if (hasNext) {
-                skipRemaining(digit18);
-            }
-            return digit1 * 10000000000000000L
-                    + digit2 * 1000000000000000L
-                    + digit3 * 100000000000000L
-                    + digit4 * 10000000000000L
-                    + digit5 * 1000000000000L
-                    + digit6 * 100000000000L
-                    + digit7 * 10000000000L
-                    + digit8 * 1000000000L
-                    + digit9 * 100000000L
-                    + digit10 * 10000000L
-                    + digit11 * 1000000L
-                    + digit12 * 100000L
-                    + digit13 * 10000L
-                    + digit14 * 1000L
-                    + digit15 * 100L
-                    + digit16 * 10L
-                    + digit17;
-        }
-        hasNext = hasNext();
-        int digit19 = hasNext ? WHOLE_NUMBER_PARTS[readNextByte() & 0xFF] : -1;
-        long possibleResult = digit1 * 100000000000000000L
-                + digit2 * 10000000000000000L
-                + digit3 * 1000000000000000L
-                + digit4 * 100000000000000L
-                + digit5 * 10000000000000L
-                + digit6 * 1000000000000L
-                + digit7 * 100000000000L
-                + digit8 * 10000000000L
-                + digit9 * 1000000000L
-                + digit10 * 100000000L
-                + digit11 * 10000000L
-                + digit12 * 1000000L
-                + digit13 * 100000L
-                + digit14 * 10000L
-                + digit15 * 1000L
-                + digit16 * 100L
-                + digit17 * 10L
-                + digit18;
-        if (digit19 < 0) {
-            if (hasNext) {
-                skipRemaining(digit19);
-            }
-            return possibleResult;
-        }
-        hasNext = hasNext();
-        int digit20 = hasNext ? WHOLE_NUMBER_PARTS[readNextByte() & 0xFF] : -1;
-        if (digit20 < 0) {
-            if (hasNext) {
-                skipRemaining(digit20);
-            }
-            if (negative) {
-                if (-possibleResult > -LONG_SIZE_BORDER || (-possibleResult == -LONG_SIZE_BORDER && digit19 <= 8)) {
-                    return possibleResult * 10 + digit19;
+        // Start wide reads at the original digit so common 8- and 16-digit values end at a word boundary.
+        i = start;
+        value = 0;
+        int blockLimit = start + Math.min(bufferLength - start, 2 * Long.BYTES);
+        while (blockLimit - i >= Long.BYTES) {
+            long chunk = (long) LONG_LE.get(buffer, i);
+            long digits = chunk - ASCII_ZEROES;
+            long stop = nonDigitMask(chunk, digits);
+            if (stop != 0) {
+                int count = Long.numberOfTrailingZeros(stop) / Byte.SIZE;
+                if (count != 0) {
+                    long padded = digits << ((Long.BYTES - count) * Byte.SIZE);
+                    value = value * POWERS_OF_TEN[count] + combineEightDigits(padded);
+                    i += count;
                 }
-            } else if (possibleResult < LONG_SIZE_BORDER || (possibleResult == LONG_SIZE_BORDER && digit19 <= 7)) {
-                return possibleResult * 10 + digit19;
+                return finishLong(start, i, value);
             }
+            value = value * EIGHT_DIGITS + combineEightDigits(digits);
+            i += Long.BYTES;
         }
-        throw createException("The number is too big for a long value");
+        while (i < bufferLength) {
+            int digit = buffer[i] - '0';
+            if (digit < 0 || digit > 9) {
+                break;
+            }
+            int length = i - start;
+            if (length >= 18 && (length > 18 || value > LONG_SIZE_BORDER
+                    || (value == LONG_SIZE_BORDER && digit > (negative ? 8 : 7)))) {
+                currentIndex = i;
+                throw createException("The number is too big for a long value");
+            }
+            value = value * 10 + digit;
+            i++;
+        }
+        return finishLong(start, i, value);
+    }
+
+    private long finishLong(int start, int end, long value) {
+        if (start == end) {
+            throw createException("Expected number");
+        }
+        currentIndex = end - 1;
+        if (end < bufferLength && buffer[end] == '.') {
+            currentIndex = end;
+            skipNumber();
+        }
+        return value;
     }
 
     private int parseEightDigits(int offset) {
@@ -2385,290 +2159,6 @@ class JsonParserArray extends JsonTextParser {
         long pairs = (digits * 10 + (digits >>> 8)) & 0x00FF00FF00FF00FFL;
         long quads = (pairs * 100 + (pairs >>> 16)) & 0x0000FFFF0000FFFFL;
         return (int) ((quads & 0xFFFF) * 10_000 + (quads >>> 32));
-    }
-
-    private long parseLongPackedTail(boolean negative, long firstTenDigits) {
-        int start = currentIndex;
-        int packedBlock = parseEightDigits(start);
-        if (packedBlock < 0) {
-            return 0;
-        }
-
-        long result = firstTenDigits * EIGHT_DIGITS + packedBlock;
-        int terminatorIndex = start + 8;
-        int digit19 = buffer[terminatorIndex] - '0';
-        if (digit19 >= 0 && digit19 <= 9) {
-            int lastAllowedDigit = negative ? 8 : 7;
-            if (result > LONG_SIZE_BORDER || (result == LONG_SIZE_BORDER && digit19 > lastAllowedDigit)) {
-                return 0;
-            }
-            result = result * 10 + digit19;
-            terminatorIndex++;
-        }
-
-        byte terminator = buffer[terminatorIndex];
-        if (terminator != ','
-                && terminator != '}'
-                && terminator != ']'
-                && terminator != '"'
-                && !WHITESPACE_CHARS[terminator & 0xFF]) {
-            return 0;
-        }
-        currentIndex = terminatorIndex - 1;
-        return result;
-    }
-
-    @SuppressWarnings("checkstyle:MethodLength")
-    private long parseLongFast(boolean negative) {
-        int digit1 = WHOLE_NUMBER_PARTS[currentByte()];
-        if (digit1 < 0) {
-            throw createException("Expected number", currentByte());
-        }
-        int digit2 = WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF];
-        if (digit2 < 0) {
-            skipRemaining(digit2);
-            return digit1;
-        }
-        int digit3 = WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF];
-        if (digit3 < 0) {
-            skipRemaining(digit3);
-            return digit1 * 10L + digit2;
-        }
-        int digit4 = WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF];
-        if (digit4 < 0) {
-            skipRemaining(digit4);
-            return digit1 * 100L + digit2 * 10L + digit3;
-        }
-        int digit5 = WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF];
-        if (digit5 < 0) {
-            skipRemaining(digit5);
-            return digit1 * 1000L + digit2 * 100L + digit3 * 10L + digit4;
-        }
-        int digit6 = WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF];
-        if (digit6 < 0) {
-            skipRemaining(digit6);
-            return digit1 * 10000L + digit2 * 1000L + digit3 * 100L + digit4 * 10L + digit5;
-        }
-        int digit7 = WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF];
-        if (digit7 < 0) {
-            skipRemaining(digit7);
-            return digit1 * 100000L + digit2 * 10000L + digit3 * 1000L + digit4 * 100L + digit5 * 10L + digit6;
-        }
-        int digit8 = WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF];
-        if (digit8 < 0) {
-            skipRemaining(digit8);
-            return digit1 * 1000000L + digit2 * 100000L + digit3 * 10000L + digit4 * 1000L + digit5 * 100L + digit6 * 10L + digit7;
-        }
-        int digit9 = WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF];
-        if (digit9 < 0) {
-            skipRemaining(digit9);
-            return digit1 * 10000000L + digit2 * 1000000L + digit3 * 100000L + digit4 * 10000L + digit5 * 1000L + digit6 * 100L
-                    + digit7 * 10L + digit8;
-        }
-        int digit10 = WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF];
-        if (digit10 < 0) {
-            skipRemaining(digit10);
-            return digit1 * 100000000L
-                    + digit2 * 10000000L
-                    + digit3 * 1000000L
-                    + digit4 * 100000L
-                    + digit5 * 10000L
-                    + digit6 * 1000L
-                    + digit7 * 100L
-                    + digit8 * 10L
-                    + digit9;
-        }
-        int digit11 = WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF];
-        if (digit11 < 0) {
-            skipRemaining(digit11);
-            return digit1 * 1000000000L
-                    + digit2 * 100000000L
-                    + digit3 * 10000000L
-                    + digit4 * 1000000L
-                    + digit5 * 100000L
-                    + digit6 * 10000L
-                    + digit7 * 1000L
-                    + digit8 * 100L
-                    + digit9 * 10L
-                    + digit10;
-        }
-
-        long firstTenDigits = digit1 * 1000000000L
-                + digit2 * 100000000L
-                + digit3 * 10000000L
-                + digit4 * 1000000L
-                + digit5 * 100000L
-                + digit6 * 10000L
-                + digit7 * 1000L
-                + digit8 * 100L
-                + digit9 * 10L
-                + digit10;
-        int packedStart = currentIndex;
-        long packedResult = parseLongPackedTail(negative, firstTenDigits);
-        if (currentIndex != packedStart) {
-            return packedResult;
-        }
-        int digit12 = WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF];
-        if (digit12 < 0) {
-            skipRemaining(digit12);
-            return digit1 * 10000000000L
-                    + digit2 * 1000000000L
-                    + digit3 * 100000000L
-                    + digit4 * 10000000L
-                    + digit5 * 1000000L
-                    + digit6 * 100000L
-                    + digit7 * 10000L
-                    + digit8 * 1000L
-                    + digit9 * 100L
-                    + digit10 * 10L
-                    + digit11;
-        }
-        int digit13 = WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF];
-        if (digit13 < 0) {
-            skipRemaining(digit13);
-            return digit1 * 100000000000L
-                    + digit2 * 10000000000L
-                    + digit3 * 1000000000L
-                    + digit4 * 100000000L
-                    + digit5 * 10000000L
-                    + digit6 * 1000000L
-                    + digit7 * 100000L
-                    + digit8 * 10000L
-                    + digit9 * 1000L
-                    + digit10 * 100L
-                    + digit11 * 10L
-                    + digit12;
-        }
-        int digit14 = WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF];
-        if (digit14 < 0) {
-            skipRemaining(digit14);
-            return digit1 * 1000000000000L
-                    + digit2 * 100000000000L
-                    + digit3 * 10000000000L
-                    + digit4 * 1000000000L
-                    + digit5 * 100000000L
-                    + digit6 * 10000000L
-                    + digit7 * 1000000L
-                    + digit8 * 100000L
-                    + digit9 * 10000L
-                    + digit10 * 1000L
-                    + digit11 * 100L
-                    + digit12 * 10L
-                    + digit13;
-        }
-        int digit15 = WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF];
-        if (digit15 < 0) {
-            skipRemaining(digit15);
-            return digit1 * 10000000000000L
-                    + digit2 * 1000000000000L
-                    + digit3 * 100000000000L
-                    + digit4 * 10000000000L
-                    + digit5 * 1000000000L
-                    + digit6 * 100000000L
-                    + digit7 * 10000000L
-                    + digit8 * 1000000L
-                    + digit9 * 100000L
-                    + digit10 * 10000L
-                    + digit11 * 1000L
-                    + digit12 * 100L
-                    + digit13 * 10L
-                    + digit14;
-        }
-        int digit16 = WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF];
-        if (digit16 < 0) {
-            skipRemaining(digit16);
-            return digit1 * 100000000000000L
-                    + digit2 * 10000000000000L
-                    + digit3 * 1000000000000L
-                    + digit4 * 100000000000L
-                    + digit5 * 10000000000L
-                    + digit6 * 1000000000L
-                    + digit7 * 100000000L
-                    + digit8 * 10000000L
-                    + digit9 * 1000000L
-                    + digit10 * 100000L
-                    + digit11 * 10000L
-                    + digit12 * 1000L
-                    + digit13 * 100L
-                    + digit14 * 10L
-                    + digit15;
-        }
-        int digit17 = WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF];
-        if (digit17 < 0) {
-            skipRemaining(digit17);
-            return digit1 * 1000000000000000L
-                    + digit2 * 100000000000000L
-                    + digit3 * 10000000000000L
-                    + digit4 * 1000000000000L
-                    + digit5 * 100000000000L
-                    + digit6 * 10000000000L
-                    + digit7 * 1000000000L
-                    + digit8 * 100000000L
-                    + digit9 * 10000000L
-                    + digit10 * 1000000L
-                    + digit11 * 100000L
-                    + digit12 * 10000L
-                    + digit13 * 1000L
-                    + digit14 * 100L
-                    + digit15 * 10L
-                    + digit16;
-        }
-        int digit18 = WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF];
-        if (digit18 < 0) {
-            skipRemaining(digit18);
-            return digit1 * 10000000000000000L
-                    + digit2 * 1000000000000000L
-                    + digit3 * 100000000000000L
-                    + digit4 * 10000000000000L
-                    + digit5 * 1000000000000L
-                    + digit6 * 100000000000L
-                    + digit7 * 10000000000L
-                    + digit8 * 1000000000L
-                    + digit9 * 100000000L
-                    + digit10 * 10000000L
-                    + digit11 * 1000000L
-                    + digit12 * 100000L
-                    + digit13 * 10000L
-                    + digit14 * 1000L
-                    + digit15 * 100L
-                    + digit16 * 10L
-                    + digit17;
-        }
-        int digit19 = WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF];
-        long possibleResult = digit1 * 100000000000000000L
-                + digit2 * 10000000000000000L
-                + digit3 * 1000000000000000L
-                + digit4 * 100000000000000L
-                + digit5 * 10000000000000L
-                + digit6 * 1000000000000L
-                + digit7 * 100000000000L
-                + digit8 * 10000000000L
-                + digit9 * 1000000000L
-                + digit10 * 100000000L
-                + digit11 * 10000000L
-                + digit12 * 1000000L
-                + digit13 * 100000L
-                + digit14 * 10000L
-                + digit15 * 1000L
-                + digit16 * 100L
-                + digit17 * 10L
-                + digit18;
-        if (digit19 < 0) {
-            skipRemaining(digit19);
-            return possibleResult;
-        }
-        int digit20 = WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF];
-        if (digit20 < 0) {
-            skipRemaining(digit20);
-            if (negative) {
-                if (-possibleResult > -LONG_SIZE_BORDER || (-possibleResult == -LONG_SIZE_BORDER && digit19 <= 8)) {
-                    return possibleResult * 10 + digit19;
-                }
-            } else if (possibleResult < LONG_SIZE_BORDER || (possibleResult == LONG_SIZE_BORDER && digit19 <= 7)) {
-                return possibleResult * 10 + digit19;
-            }
-        }
-        throw createException("The number is too big for a long value");
     }
 
     private void skipRemaining(int mark) {

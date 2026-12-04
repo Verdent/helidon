@@ -59,7 +59,11 @@ class IntArrayConverter implements JsonConverter<int[]> {
         if (lastByte == ']') {
             return emptyArray;
         }
-        array[index++] = Deserializers.deserialize(parser, deserializer);
+        JsonDeserializer<Integer> deserializer = this.deserializer;
+        PrimitiveIntegerConverter primitive = deserializer.getClass() == PrimitiveIntegerConverter.class
+                ? (PrimitiveIntegerConverter) deserializer
+                : null;
+        array[index++] = deserializeElement(parser, deserializer, primitive);
         lastByte = parser.nextToken();
         while (lastByte == ',') {
             if (index == array.length) {
@@ -68,7 +72,7 @@ class IntArrayConverter implements JsonConverter<int[]> {
                 array = tmp;
             }
             parser.nextToken();
-            array[index++] = Deserializers.deserialize(parser, deserializer);
+            array[index++] = deserializeElement(parser, deserializer, primitive);
             lastByte = parser.nextToken();
         }
         if (lastByte != ']') {
@@ -91,5 +95,17 @@ class IntArrayConverter implements JsonConverter<int[]> {
     @Override
     public GenericType<int[]> type() {
         return TYPE;
+    }
+
+    private static int deserializeElement(JsonParser parser,
+                                          JsonDeserializer<Integer> deserializer,
+                                          PrimitiveIntegerConverter primitive) {
+        if (primitive == null) {
+            return Deserializers.deserialize(parser, deserializer);
+        }
+        if (parser.checkNull()) {
+            return primitive.deserializeNull();
+        }
+        return primitive.deserializeInt(parser);
     }
 }

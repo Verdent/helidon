@@ -203,6 +203,30 @@ public class ArrayTest {
         assertThrows(JsonException.class, () -> method.deserialize(jsonBinding, "[\"1.2x\"]", double[].class));
     }
 
+    @ParameterizedTest
+    @EnumSource(BindingMethod.class)
+    void intArrayUsesConfiguredElementReader(BindingMethod method) {
+        JsonBinding custom = JsonBinding.builder().addDeserializer(new JsonDeserializer<Integer>() {
+            @Override
+            public Integer deserialize(JsonParser parser) {
+                return parser.readInt() + 10;
+            }
+
+            @Override
+            public Integer deserializeNull() {
+                return -5;
+            }
+
+            @Override
+            public GenericType<Integer> type() {
+                return GenericType.create(int.class);
+            }
+        }).build();
+        assertThat(method.deserialize(custom, "[1, null, 2,3,4,5]", int[].class), is(new int[] {11, -5, 12, 13, 14, 15}));
+        assertThat(method.deserialize(jsonBinding, "[\"-2147483648\", null, 2147483647]", int[].class),
+                   is(new int[] {Integer.MIN_VALUE, 0, Integer.MAX_VALUE}));
+    }
+
     @Test
     void doubleArraySmile() {
         Double[] values = {-0.0, 3.25, null, Double.MIN_VALUE, Double.MAX_VALUE};

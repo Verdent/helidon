@@ -18,6 +18,7 @@ package io.helidon.json.binding.factories;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Type;
+import java.util.Arrays;
 import java.util.Set;
 
 import io.helidon.common.GenericType;
@@ -129,9 +130,7 @@ class ArrayBindingFactory implements JsonBindingFactory<Object[]> {
             int index = 2;
             while (lastByte == ',') {
                 if (index == array.length) {
-                    Object[] tmp = createArrayInstance(array.length * 2);
-                    System.arraycopy(array, 0, tmp, 0, array.length);
-                    array = tmp;
+                    array = Arrays.copyOf(array, array.length * 2);
                 }
                 parser.nextToken();
                 array[index++] = Deserializers.deserialize(parser, deserializer);
@@ -143,9 +142,7 @@ class ArrayBindingFactory implements JsonBindingFactory<Object[]> {
             if (index == array.length) {
                 return array;
             }
-            Object[] toReturn = createArrayInstance(index);
-            System.arraycopy(array, 0, toReturn, 0, toReturn.length);
-            return toReturn;
+            return Arrays.copyOf(array, index);
         }
 
         @Override

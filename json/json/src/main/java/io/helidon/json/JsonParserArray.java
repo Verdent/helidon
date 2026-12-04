@@ -1158,6 +1158,8 @@ class JsonParserArray extends JsonTextParser {
                 if (index == bufferLength || buffer[index] < '0' || buffer[index] > '9') {
                     return null;
                 }
+            } else if (b == 'e' || b == 'E') {
+                return compactDecimalExponent(index + 1, negative ? unscaledValue : -unscaledValue, scale);
             } else {
                 if (b < 0 || VALID_NUMBER_PARTS[b]) {
                     return null;
@@ -2327,6 +2329,36 @@ class JsonParserArray extends JsonTextParser {
             }
         }
         skipLiteralSlow();
+    }
+
+    private BigDecimal compactDecimalExponent(int index, long coefficient, int scale) {
+        boolean negative = index < bufferLength && buffer[index] == '-';
+        if (negative || (index < bufferLength && buffer[index] == '+')) {
+            index++;
+        }
+        int first = index;
+        int exponent = 0;
+        while (index < bufferLength) {
+            int digit = buffer[index] - '0';
+            if (digit < 0 || digit > 9) {
+                if (buffer[index] < 0 || VALID_NUMBER_PARTS[buffer[index]]) {
+                    return null;
+                }
+                break;
+            }
+            // Leave very large exponents and scale overflow to the general parser.
+            if (index - first >= 9) {
+                return null;
+            }
+            exponent = exponent * 10 + digit;
+            index++;
+        }
+        long adjustedScale = (long) scale + (negative ? exponent : -exponent);
+        if (index == first || adjustedScale > Integer.MAX_VALUE || adjustedScale < Integer.MIN_VALUE) {
+            return null;
+        }
+        currentIndex = index - 1;
+        return BigDecimal.valueOf(coefficient, (int) adjustedScale);
     }
 
     private void skipNumberValue() {

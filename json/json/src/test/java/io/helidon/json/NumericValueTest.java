@@ -17,6 +17,7 @@
 package io.helidon.json;
 
 import java.math.BigInteger;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
@@ -812,6 +813,20 @@ class NumericValueTest {
         }
         for (String invalid : Arrays.asList("1.0", "1e2", "\"-\"", "\"12x\"")) {
             assertThrows(JsonException.class, () -> JsonParser.create(invalid).readBigInteger());
+        }
+    }
+
+    @Test
+    void compactDecimalExponentsPreserveScaleAndFollowingToken() {
+        for (String token : Arrays.asList("1.2300e+4", "-0.000e-12", "9223372036854775807E-4",
+                                          "-9223372036854775808e2", "123e00000000001", "1.0e-2147483646")) {
+            var parser = JsonParser.create("[" + token + ",2]");
+            parser.nextToken();
+            assertThat(parser.readBigDecimal(), is(new BigDecimal(token)));
+            assertThat(parser.nextToken(), is((byte) ','));
+        }
+        for (String invalid : Arrays.asList("1e", "1.0e+", "1e2.3", "1e2e4", "1e99999999999")) {
+            assertThrows(JsonException.class, () -> JsonParser.create(invalid).readBigDecimal());
         }
     }
 

@@ -25,6 +25,7 @@ import java.nio.charset.StandardCharsets;
 final class DecimalScaling {
     // With at most 18 coefficient digits, all normal binary32 values use powers within this range.
     static final int MAX_EXPONENT = 55;
+    private static final int DOUBLE_FRACTION_BITS = Double.PRECISION - 1;
     private static final long[] MULTIPLIERS = new long[2 * MAX_EXPONENT + 1];
     private static final int[] EXPONENTS = new int[MULTIPLIERS.length];
 
@@ -79,7 +80,10 @@ final class DecimalScaling {
         }
         long significand = (high >>> discarded) + (remainder > midpoint ? 1 : 0);
         int binaryExponent = EXPONENTS[index] + Long.SIZE - zeros + discarded;
-        double value = Math.scalb((double) significand, binaryExponent);
-        return negative ? -value : value;
+        // The supported range yields normal doubles. Adding the fraction lets a rounding carry advance the exponent.
+        long biasedExponent = binaryExponent + DOUBLE_FRACTION_BITS + Double.MAX_EXPONENT;
+        long fraction = significand - (1L << DOUBLE_FRACTION_BITS);
+        long bits = (biasedExponent << DOUBLE_FRACTION_BITS) + fraction;
+        return Double.longBitsToDouble(negative ? bits | Long.MIN_VALUE : bits);
     }
 }

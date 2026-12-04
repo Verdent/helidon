@@ -63,7 +63,10 @@ class DoubleRoundingTest {
     @ParameterizedTest
     @EnumSource(ParserMethod.class)
     void compactCoefficientsNearRoundingMidpoints(ParserMethod method) {
-        for (String token : List.of("21991612297273051e-16", "55082596671741757e-16", "9630033307075479e-16",
+        // Include coefficients that round up to a power of two, carrying out of the significand.
+        for (String token : List.of("99999999999999994e-17", "99999999999999995e-17", "100000000000000012e-17",
+                                    "415383748682786195e17", "76293945312499996e-22", "544451787073501526e22",
+                                    "21991612297273051e-16", "55082596671741757e-16", "9630033307075479e-16",
                                     "40999643114248161e-16", "36614097034378235e21", "44695142646173689e21",
                                     "35792856096248193e21", "19316144014667995e21")) {
             for (String sign : List.of("", "-")) {

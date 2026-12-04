@@ -33,6 +33,7 @@ import io.helidon.service.registry.Service;
 @Weight(Weighted.DEFAULT_WEIGHT - 10)
 class InstantConverter implements JsonConverter<Instant> {
 
+    private static final int[] POWERS_OF_TEN = {1, 10, 100, 1_000, 10_000, 100_000, 1_000_000, 10_000_000, 100_000_000};
     private static final GenericType<Instant> TYPE = GenericType.create(Instant.class);
 
     @Override
@@ -76,7 +77,7 @@ class InstantConverter implements JsonConverter<Instant> {
 
     private static Instant canonicalUtc(String value) {
         int length = value.length();
-        if ((length != 20 && length != 24 && length != 27 && length != 30)
+        if ((length != 20 && (length < 22 || length > 30))
                 || value.charAt(length - 1) != 'Z') {
             return null;
         }
@@ -85,7 +86,7 @@ class InstantConverter implements JsonConverter<Instant> {
 
     private static Instant canonicalOffset(String value) {
         int length = value.length();
-        if (length != 25 && length != 29 && length != 32 && length != 35) {
+        if (length != 25 && (length < 27 || length > 35)) {
             return null;
         }
         int suffix = length - 6;
@@ -129,11 +130,8 @@ class InstantConverter implements JsonConverter<Instant> {
                 }
                 nanos = nanos * 10 + digit;
             }
-            if (length == 24) {
-                nanos *= 1_000_000;
-            } else if (length == 27) {
-                nanos *= 1_000;
-            }
+            // A 30-character UTC timestamp carries all nine fractional digits.
+            nanos *= POWERS_OF_TEN[30 - length];
         }
         if (hour > 23 || minute > 59 || second > 59) {
             return null;

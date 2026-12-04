@@ -227,6 +227,17 @@ public class DateTimeTest {
 
     @ParameterizedTest
     @EnumSource(BindingMethod.class)
+    void instantFractionWidthsPreserveNanoseconds(BindingMethod method) {
+        for (int width = 1; width <= 9; width++) {
+            for (String zone : List.of("Z", "+05:45")) {
+                String value = "2024-02-29T23:59:59." + "123456789".substring(0, width) + zone;
+                assertThat(method.deserialize(jsonBinding, '"' + value + '"', Instant.class), is(Instant.parse(value)));
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(BindingMethod.class)
     void instantCanonicalFormsAndIsoFallbacks(BindingMethod method) {
         for (String value : List.of("1970-01-01T00:00:00Z", "1969-12-31T23:59:59.999Z",
                                     "0000-02-29T01:02:03.123456Z", "2000-02-29T23:59:59.123456789Z",

@@ -31,7 +31,7 @@ final class PackedAsciiStringMatcher extends AsciiStringMatcher {
     private static final long QUOTES = 0x2222222222222222L;
     private static final long ONES = 0x0101010101010101L;
     private static final long HIGH_BITS = 0x8080808080808080L;
-    private static final int MIN_NAMES = 16;
+    private static final int MIN_NAMES = 5;
     private static final int MAX_NAMES = 64;
     private static final int MAX_PREFIX_FAN_OUT = 4;
     private static final int MAX_PLAIN_SCAN = 8 * Long.BYTES;
@@ -254,7 +254,6 @@ final class PackedAsciiStringMatcher extends AsciiStringMatcher {
 
         static Optional<Dictionary> create(String[] names) {
             Literal[] literals = new Literal[names.length];
-            boolean secondWord = false;
             int prefixWidth = Integer.BYTES;
             for (int i = 0; i < names.length; i++) {
                 String name = names[i];
@@ -267,9 +266,8 @@ final class PackedAsciiStringMatcher extends AsciiStringMatcher {
                 }
                 literals[i] = literal;
                 prefixWidth = Math.min(prefixWidth, literal.length() + 1);
-                secondWord |= literal.length() >= Long.BYTES;
             }
-            return secondWord ? create(names, literals, prefixWidth) : Optional.empty();
+            return create(names, literals, prefixWidth);
         }
 
         @Override

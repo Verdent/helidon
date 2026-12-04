@@ -46,6 +46,7 @@ class JsonParserArray extends JsonTextParser {
     private static final long BYTE_ONES = 0x0101010101010101L;
     private static final long BYTE_TWOS = 0x0202020202020202L;
     private static final long BYTE_HIGH_BITS = 0x8080808080808080L;
+    private static final long QUOTE_BYTES = 0x2222222222222222L;
     private static final long BACKSLASH_BYTES = 0x5c5c5c5c5c5c5c5cL;
     private static final long QUOTE_CONTROL_LIMIT_BYTES = 0x2121212121212121L;
 
@@ -1630,7 +1631,16 @@ class JsonParserArray extends JsonTextParser {
 
     void skipString() {
         boolean isEscaped = false;
-        int start = nextPlainStringEvent(buffer, currentIndex + 1, bufferLength);
+        int start = currentIndex + 1;
+        if (bufferLength - start > 128) {
+            int prefixEnd = start + 128;
+            start = nextPlainStringEvent(buffer, start, prefixEnd);
+            if (start == prefixEnd) {
+                start = rawQuoteOrTail(prefixEnd);
+            }
+        } else {
+            start = nextPlainStringEvent(buffer, start, bufferLength);
+        }
         for (int index = start; index < this.bufferLength; index++) {
             byte b = this.buffer[index];
             if (b == '\\') {
@@ -2371,6 +2381,22 @@ class JsonParserArray extends JsonTextParser {
         }
         currentIndex = index - 1;
         return BigDecimal.valueOf(coefficient, (int) adjustedScale);
+    }
+
+    private int rawQuoteOrTail(int start) {
+        int index = start;
+        while (bufferLength - index >= Long.BYTES) {
+            long quotes = (long) LONG_LE.get(buffer, index) ^ QUOTE_BYTES;
+            long matches = (quotes - BYTE_ONES) & ~quotes & BYTE_HIGH_BITS;
+            if (matches != 0) {
+                index += Long.numberOfTrailingZeros(matches) / Byte.SIZE;
+                break;
+            }
+            index += Long.BYTES;
+        }
+        // A trailing backslash can affect a quote in this word or its scalar tail.
+        // Restart at the end of the verified plain prefix to preserve escape parity.
+        return buffer[index - 1] == '\\' ? start : index;
     }
 
     private void skipNumberValue() {

@@ -596,6 +596,21 @@ class StringValueTest {
         assertThrows(JsonException.class, truncated::readJsonString);
     }
 
+    @Test
+    void longRawStringsPreserveEscapedQuotesAcrossWordBoundaries() {
+        for (int length = 126; length <= 146; length++) {
+            for (int slashes = 0; slashes < 7; slashes++) {
+                String prefix = "a".repeat(length);
+                String ending = (slashes & 1) == 0 ? "" : "tail\"";
+                String wire = "\"" + prefix + "\\".repeat(slashes) + "\"" + ending + ",2]";
+                String expected = prefix + "\\".repeat(slashes / 2) + ((slashes & 1) == 0 ? "" : "\"tail");
+                var parser = JsonParser.create(wire);
+                assertThat(parser.readJsonString().value(), is(expected));
+                assertThat(parser.nextToken(), is((byte) ','));
+            }
+        }
+    }
+
     // Error case tests
     @ParameterizedTest
     @EnumSource(ParserMethod.class)

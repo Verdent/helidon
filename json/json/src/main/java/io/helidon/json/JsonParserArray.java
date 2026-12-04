@@ -26,6 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Arrays;
@@ -543,9 +544,9 @@ class JsonParserArray extends JsonTextParser {
         int start = currentIndex + 1;
         // ISO_INSTANT requires seconds. Leave other spellings and exceptional dates to its formatter.
         if (buffer[currentIndex] == '"' && bufferLength - start >= 21 && buffer[start + 16] == ':') {
-            OffsetDateTime parsed = tryReadOffsetDateTime(start);
+            Instant parsed = tryReadDateTime(start, JsonParserArray::instantFromParts);
             if (parsed != null) {
-                return parsed.toInstant();
+                return parsed;
             }
         }
         return InstantReader.read(this);
@@ -554,7 +555,7 @@ class JsonParserArray extends JsonTextParser {
     @Override
     public OffsetDateTime readOffsetDateTime() {
         if (currentByte() == '"') {
-            OffsetDateTime result = tryReadOffsetDateTime(currentIndex + 1);
+            OffsetDateTime result = tryReadDateTime(currentIndex + 1, OffsetDateTime::of);
             if (result != null) {
                 return result;
             }
@@ -562,7 +563,7 @@ class JsonParserArray extends JsonTextParser {
         return readOffsetDateTimeFallback();
     }
 
-    private OffsetDateTime tryReadOffsetDateTime(int start) {
+    private <T> T tryReadDateTime(int start, DateTimeFactory<T> factory) {
         byte[] bytes = buffer;
         if (bufferLength - start < 18
                 || bytes[start + 4] != '-'
@@ -571,10 +572,10 @@ class JsonParserArray extends JsonTextParser {
                 || bytes[start + 13] != ':') {
             return null;
         }
-        return tryReadOffsetDateTimeTail(start, start + 16);
+        return tryReadDateTimeTail(start, start + 16, factory);
     }
 
-    private OffsetDateTime tryReadOffsetDateTimeTail(int start, int index) {
+    private <T> T tryReadDateTimeTail(int start, int index, DateTimeFactory<T> factory) {
         byte[] bytes = buffer;
         int length = bufferLength;
         int second = 0;
@@ -588,17 +589,17 @@ class JsonParserArray extends JsonTextParser {
             }
             index += 3;
             if (bytes[index] == '.') {
-                return tryReadOffsetDateTimeFraction(start, index + 1, second);
+                return tryReadDateTimeFraction(start, index + 1, second, factory);
             }
         }
 
         if (bytes[index] == 'Z') {
-            return tryCreateOffsetDateTime(start, index + 1, second, 0, ZoneOffset.UTC);
+            return tryCreateDateTime(start, index + 1, second, 0, ZoneOffset.UTC, factory);
         }
-        return tryReadOffsetDateTimeOffset(start, index, second, 0);
+        return tryReadDateTimeOffset(start, index, second, 0, factory);
     }
 
-    private OffsetDateTime tryReadOffsetDateTimeFraction(int start, int index, int second) {
+    private <T> T tryReadDateTimeFraction(int start, int index, int second, DateTimeFactory<T> factory) {
         byte[] bytes = buffer;
         int length = bufferLength;
         int nano = 0;
@@ -622,12 +623,12 @@ class JsonParserArray extends JsonTextParser {
         }
 
         if (bytes[index] == 'Z') {
-            return tryCreateOffsetDateTime(start, index + 1, second, nano, ZoneOffset.UTC);
+            return tryCreateDateTime(start, index + 1, second, nano, ZoneOffset.UTC, factory);
         }
-        return tryReadOffsetDateTimeOffset(start, index, second, nano);
+        return tryReadDateTimeOffset(start, index, second, nano, factory);
     }
 
-    private OffsetDateTime tryReadOffsetDateTimeOffset(int start, int index, int second, int nano) {
+    private <T> T tryReadDateTimeOffset(int start, int index, int second, int nano, DateTimeFactory<T> factory) {
         byte[] bytes = buffer;
         int length = bufferLength;
         byte offsetStart = bytes[index++];
@@ -663,18 +664,16 @@ class JsonParserArray extends JsonTextParser {
         if (offsetStart == '-') {
             offsetSeconds = -offsetSeconds;
         }
-        return tryCreateOffsetDateTime(start,
-                                       index,
-                                       second,
-                                       nano,
-                                       ZoneOffset.ofTotalSeconds(offsetSeconds));
+        return tryCreateDateTime(start,
+                                 index,
+                                 second,
+                                 nano,
+                                 ZoneOffset.ofTotalSeconds(offsetSeconds),
+                                 factory);
     }
 
-    private OffsetDateTime tryCreateOffsetDateTime(int start,
-                                                   int end,
-                                                   int second,
-                                                   int nano,
-                                                   ZoneOffset offset) {
+    private <T> T tryCreateDateTime(int start, int end, int second, int nano,
+                                    ZoneOffset offset, DateTimeFactory<T> factory) {
         if (end >= bufferLength || buffer[end] != '"') {
             return null;
         }
@@ -688,12 +687,18 @@ class JsonParserArray extends JsonTextParser {
             return null;
         }
         try {
-            OffsetDateTime result = OffsetDateTime.of(year, month, day, hour, minute, second, nano, offset);
+            LocalDate date = LocalDate.of(year, month, day);
+            LocalTime time = LocalTime.of(hour, minute, second, nano);
+            T result = factory.create(date, time, offset);
             currentIndex = end;
             return result;
         } catch (DateTimeException e) {
             return null;
         }
+    }
+
+    private static Instant instantFromParts(LocalDate date, LocalTime time, ZoneOffset offset) {
+        return Instant.ofEpochSecond(date.toEpochSecond(time, offset), time.getNano());
     }
 
     private OffsetDateTime readOffsetDateTimeFallback() {
@@ -2582,6 +2587,11 @@ class JsonParserArray extends JsonTextParser {
         } finally {
             exitStructure();
         }
+    }
+
+    @FunctionalInterface
+    private interface DateTimeFactory<T> {
+        T create(LocalDate date, LocalTime time, ZoneOffset offset);
     }
 
     private static final class PlainFloat {

@@ -1483,6 +1483,25 @@ class JsonParserArray extends JsonTextParser {
             ensure(1);
             currentIndex++;
             inString = true;
+            int start = currentIndex;
+            // Allow 38 coefficient digits, a sign and point, an exponent with nine digits and its sign, and the quote.
+            int limit = start + Math.min(bufferLength - start, 52);
+            int end = nextPlainStringEvent(buffer, start, limit);
+            if (end < limit && buffer[end] == '"') {
+                // Longer text cannot fit the compact coefficient and exponent scanner.
+                BigDecimal quoted = end - start <= 32 ? tryReadCompactBigDecimal() : null;
+                if (quoted == null) {
+                    quoted = wideDecimalValue(start, end);
+                }
+                if (quoted != null) {
+                    if (currentIndex + 1 == end) {
+                        currentIndex = end;
+                        return quoted;
+                    }
+                    // A valid prefix does not consume an invalid quoted value.
+                    currentIndex = start;
+                }
+            }
         }
         int length = copyNumberToStringBuffer();
         char first = stringBuffer[0];

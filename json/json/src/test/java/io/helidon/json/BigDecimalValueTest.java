@@ -98,6 +98,25 @@ class BigDecimalValueTest {
         assertThat(parser.hasNext(), is(false));
     }
 
+    @Test
+    void quotedDecimalReadersPreserveScaleAndTheFollowingToken() {
+        for (String value : new String[] {
+                "0001.2300", "-1.75E-13", "123456789012345678901234.001200",
+                "-1234567890123456789012345678901234567.8E-123456789", "1234567890".repeat(7) + ".1200"
+        }) {
+            byte[] bytes = ("x\"" + value + "\",7x").getBytes(StandardCharsets.US_ASCII);
+            JsonParser parser = JsonParser.create(bytes, 1, value.length() + 4);
+            assertThat(parser.readBigDecimal(), is(new BigDecimal(value)));
+            assertThat(parser.currentByte(), is((byte) '"'));
+            assertThat(parser.nextToken(), is((byte) ','));
+            assertThat(parser.nextToken(), is((byte) '7'));
+
+            JsonParser malformed = JsonParser.create(("\"" + value + "x\"").getBytes(StandardCharsets.US_ASCII));
+            assertThrows(JsonException.class, malformed::readBigDecimal);
+            assertThat(malformed.currentByte(), is((byte) 'x'));
+        }
+    }
+
     private static void assertValue(JsonParser parser, String value) {
         assertThat(value, parser.readBigDecimal(), is(new BigDecimal(value)));
         assertThat(value, parser.hasNext(), is(false));

@@ -178,6 +178,30 @@ public class ArrayTest {
 
     @ParameterizedTest
     @EnumSource(BindingMethod.class)
+    void charArrayPreservesBuiltInAndCustomElementReads(BindingMethod method) {
+        JsonBinding custom = JsonBinding.builder().addDeserializer(new JsonDeserializer<Character>() {
+            @Override
+            public Character deserialize(JsonParser parser) {
+                return Character.toUpperCase(parser.readChar());
+            }
+
+            @Override
+            public Character deserializeNull() {
+                return '?';
+            }
+
+            @Override
+            public GenericType<Character> type() {
+                return GenericType.create(char.class);
+            }
+        }).build();
+        String input = "[\"a\", null, \"é\", \"\\u017e\", \"b\", \"c\"]";
+        assertThat(method.deserialize(jsonBinding, input, char[].class), is(new char[] {'a', 0, 'é', 'ž', 'b', 'c'}));
+        assertThat(method.deserialize(custom, input, char[].class), is(new char[] {'A', '?', 'É', 'Ž', 'B', 'C'}));
+    }
+
+    @ParameterizedTest
+    @EnumSource(BindingMethod.class)
     public void testLongArrayCustomDeserializerParameterized(BindingMethod bindingMethod) {
         JsonBinding customBinding = JsonBinding.builder()
                 .addDeserializer(new CustomLongDeserializer())

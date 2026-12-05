@@ -16,6 +16,8 @@
 
 package io.helidon.json.tests;
 
+import java.util.List;
+
 import io.helidon.common.GenericType;
 import io.helidon.json.JsonException;
 import io.helidon.json.JsonParser;
@@ -40,6 +42,32 @@ public class ArrayTest {
 
     ArrayTest(JsonBinding jsonBinding) {
         this.jsonBinding = jsonBinding;
+    }
+
+    @ParameterizedTest
+    @EnumSource(BindingMethod.class)
+    void parameterizedArrayComponentsRetainTheirDeclaredTypes(BindingMethod method) {
+        GenericType<List<Integer>[]> numbers = new GenericType<>() { };
+        GenericType<List<String>[]> strings = new GenericType<>() { };
+        String input = "[[\"42\"]]";
+
+        List<Integer>[] integers = method.deserialize(jsonBinding, input, numbers);
+        List<String>[] labels = method.deserialize(jsonBinding, input, strings);
+
+        assertThat(integers.length, is(1));
+        assertThat(integers[0], is(List.of(42)));
+        assertThat(labels[0], is(List.of("42")));
+        assertThat(method.serialize(jsonBinding, integers, numbers), is("[[42]]"));
+        assertThat(method.serialize(jsonBinding, labels, strings), is(input));
+    }
+
+    @ParameterizedTest
+    @EnumSource(BindingMethod.class)
+    void generatedReadersPreserveNestedParameterizedArrayComponents(BindingMethod method) {
+        var holder = method.deserialize(jsonBinding, "{\"values\":[[[\"42\"]]]}", ParameterizedArrayHolder.class);
+
+        assertThat(holder.values[0][0], is(List.of(42)));
+        assertThat(method.serialize(jsonBinding, holder), is("{\"values\":[[[42]]]}"));
     }
 
     @ParameterizedTest
@@ -355,6 +383,11 @@ public class ArrayTest {
 
     @Json.Entity
     record TwoDimensionReferenceTypeArray(String[][] stringArray) {
+    }
+
+    @Json.Entity
+    static class ParameterizedArrayHolder {
+        public List<Integer>[][] values;
     }
 
     private static final class CustomLongDeserializer implements JsonDeserializer<Long> {

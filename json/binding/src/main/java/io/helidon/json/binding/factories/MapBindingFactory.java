@@ -114,36 +114,34 @@ class MapBindingFactory implements JsonBindingFactory<Map<?, ?>> {
                 throw parser.createException("Expected '{' to start a map", lastByte);
             }
             lastByte = parser.nextToken();
-            if (lastByte != '}') {
-                if (lastByte != '"') {
-                    throw parser.createException("Expected a map key", lastByte);
-                }
-                Object key = Deserializers.deserialize(parser, keyDeserializer);
+            if (lastByte == '}') {
+                return map;
+            }
+            if (lastByte != '"') {
+                throw parser.createException("Expected a map key", lastByte);
+            }
+            JsonDeserializer<Object> keyDecoder = keyDeserializer;
+            JsonDeserializer<Object> valueDecoder = valueDeserializer;
+            while (true) {
+                Object key = lastByte == '"'
+                        ? keyDecoder.deserialize(parser)
+                        : Deserializers.deserialize(parser, keyDecoder);
                 lastByte = parser.nextToken();
                 if (lastByte != ':') {
                     throw parser.createException("Expected ':' to separate key and value", lastByte);
                 }
                 parser.nextToken();
-                Object value = Deserializers.deserialize(parser, valueDeserializer);
+                Object value = Deserializers.deserialize(parser, valueDecoder);
                 map.put(key, value);
                 lastByte = parser.nextToken();
-                while (lastByte == ',') {
-                    parser.nextToken();
-                    key = Deserializers.deserialize(parser, keyDeserializer);
-                    lastByte = parser.nextToken();
-                    if (lastByte != ':') {
-                        throw parser.createException("Expected ':' to separate key and value", lastByte);
-                    }
-                    parser.nextToken();
-                    value = Deserializers.deserialize(parser, valueDeserializer);
-                    map.put(key, value);
-                    lastByte = parser.nextToken();
+                if (lastByte == '}') {
+                    return map;
                 }
-                if (lastByte != '}') {
+                if (lastByte != ',') {
                     throw parser.createException("Expected a map key", lastByte);
                 }
+                lastByte = parser.nextToken();
             }
-            return map;
         }
 
         @Override

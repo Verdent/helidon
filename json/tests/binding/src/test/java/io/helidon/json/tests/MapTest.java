@@ -37,7 +37,9 @@ import java.util.TimeZone;
 import java.util.UUID;
 
 import io.helidon.common.GenericType;
+import io.helidon.json.JsonParser;
 import io.helidon.json.binding.JsonBinding;
+import io.helidon.json.binding.JsonDeserializer;
 import io.helidon.testing.junit5.Testing;
 
 import org.junit.jupiter.params.ParameterizedTest;
@@ -84,6 +86,30 @@ public class MapTest {
         assertThat(map, hasEntry("key1", "value1"));
         assertThat(map, hasEntry("key2", "value2"));
         assertThat(map, hasEntry("key3", "value3"));
+    }
+
+    @ParameterizedTest
+    @EnumSource(BindingMethod.class)
+    void quotedMapKeysUseTheConfiguredDecoder(BindingMethod method) {
+        JsonBinding custom = JsonBinding.builder().addDeserializer(new JsonDeserializer<String>() {
+            @Override
+            public GenericType<String> type() {
+                return GenericType.create(String.class);
+            }
+
+            @Override
+            public String deserialize(JsonParser parser) {
+                return "value-" + parser.readString();
+            }
+
+            @Override
+            public String deserializeNull() {
+                return "absent";
+            }
+        }).build();
+        GenericType<Map<String, String>> type = new GenericType<>() { };
+        Map<String, String> decoded = method.deserialize(custom, "{\"a\":\"first\",\"b\":null,\"a\": \"last\"}", type);
+        assertThat(decoded, is(Map.of("value-a", "value-last", "value-b", "absent")));
     }
 
     @ParameterizedTest

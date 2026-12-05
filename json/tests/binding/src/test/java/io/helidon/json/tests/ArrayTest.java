@@ -50,6 +50,10 @@ public class ArrayTest {
         assertThat(method.deserialize(jsonBinding, "[7]", int[].class), is(new int[] {7}));
         assertThat(method.deserialize(jsonBinding, "[null]", long[].class), is(new long[] {0}));
         assertThat(method.deserialize(jsonBinding, "[ -1.25 ]", double[].class), is(new double[] {-1.25}));
+        assertThat(method.deserialize(jsonBinding, "[false]", boolean[].class), is(new boolean[] {false}));
+        assertThat(method.deserialize(jsonBinding, "[\"x\"]", char[].class), is(new char[] {'x'}));
+        assertThat(method.deserialize(jsonBinding, "[ -12 ]", short[].class), is(new short[] {-12}));
+        assertThat(method.deserialize(jsonBinding, "[null]", float[].class), is(new float[] {0.0f}));
         assertThat(method.deserialize(jsonBinding, "[1, 2]", long[].class), is(new long[] {1, 2}));
     }
 

@@ -53,9 +53,7 @@ class ShortArrayConverter implements JsonConverter<short[]> {
         if (lastByte != '[') {
             throw parser.createException("Expected '[' to start an array", lastByte);
         }
-        short[] array = new short[5];
         lastByte = parser.nextToken();
-        int index = 0;
         if (lastByte == ']') {
             return emptyArray;
         }
@@ -63,8 +61,14 @@ class ShortArrayConverter implements JsonConverter<short[]> {
         PrimitiveShortConverter primitive = deserializer.getClass() == PrimitiveShortConverter.class
                 ? (PrimitiveShortConverter) deserializer
                 : null;
-        array[index++] = deserializeElement(parser, deserializer, primitive);
+        short first = deserializeElement(parser, deserializer, primitive);
         lastByte = parser.nextToken();
+        if (lastByte == ']') {
+            return new short[] {first};
+        }
+        short[] array = new short[5];
+        array[0] = first;
+        int index = 1;
         while (lastByte == ',') {
             if (index == array.length) {
                 short[] tmp = new short[array.length * 2];

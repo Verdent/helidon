@@ -53,14 +53,18 @@ class BooleanArrayConverter implements JsonConverter<boolean[]> {
         if (lastByte != '[') {
             throw parser.createException("Expected '[' to start an array", lastByte);
         }
-        boolean[] array = new boolean[5];
         lastByte = parser.nextToken();
-        int index = 0;
         if (lastByte == ']') {
             return emptyArray;
         }
-        array[index++] = Deserializers.deserialize(parser, deserializer);
+        boolean first = Deserializers.deserialize(parser, deserializer);
         lastByte = parser.nextToken();
+        if (lastByte == ']') {
+            return new boolean[] {first};
+        }
+        boolean[] array = new boolean[5];
+        array[0] = first;
+        int index = 1;
         while (lastByte == ',') {
             if (index == array.length) {
                 boolean[] tmp = new boolean[array.length * 2];

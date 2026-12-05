@@ -53,9 +53,7 @@ class FloatArrayConverter implements JsonConverter<float[]> {
         if (lastByte != '[') {
             throw parser.createException("Expected '[' to start an array", lastByte);
         }
-        float[] array = new float[5];
         lastByte = parser.nextToken();
-        int index = 0;
         if (lastByte == ']') {
             return emptyArray;
         }
@@ -63,8 +61,14 @@ class FloatArrayConverter implements JsonConverter<float[]> {
         PrimitiveFloatConverter primitive = deserializer.getClass() == PrimitiveFloatConverter.class
                 ? (PrimitiveFloatConverter) deserializer
                 : null;
-        array[index++] = deserializeElement(parser, deserializer, primitive);
+        float first = deserializeElement(parser, deserializer, primitive);
         lastByte = parser.nextToken();
+        if (lastByte == ']') {
+            return new float[] {first};
+        }
+        float[] array = new float[5];
+        array[0] = first;
+        int index = 1;
         while (lastByte == ',') {
             if (index == array.length) {
                 float[] tmp = new float[array.length * 2];

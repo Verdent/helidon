@@ -53,16 +53,20 @@ class CharArrayConverter implements JsonConverter<char[]> {
         if (lastByte != '[') {
             throw parser.createException("Expected '[' to start an array", lastByte);
         }
-        char[] array = new char[5];
         lastByte = parser.nextToken();
-        int index = 0;
         if (lastByte == ']') {
             return emptyArray;
         }
         JsonDeserializer<Character> elementDeserializer = deserializer;
         boolean builtIn = elementDeserializer.getClass() == PrimitiveCharConverter.class;
-        array[index++] = deserializeElement(parser, elementDeserializer, builtIn);
+        char first = deserializeElement(parser, elementDeserializer, builtIn);
         lastByte = parser.nextToken();
+        if (lastByte == ']') {
+            return new char[] {first};
+        }
+        char[] array = new char[5];
+        array[0] = first;
+        int index = 1;
         while (lastByte == ',') {
             if (index == array.length) {
                 char[] tmp = new char[array.length * 2];

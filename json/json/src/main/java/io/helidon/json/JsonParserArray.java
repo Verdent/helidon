@@ -355,7 +355,7 @@ class JsonParserArray extends JsonTextParser {
         int stop = offset + (Long.numberOfTrailingZeros(stopMask) >>> 3);
         if (buffer[stop] == '"') {
             currentIndex = stop;
-            return copyLatin1String(buffer, stringStart, stop - stringStart);
+            return plainAsciiString(buffer, stringStart, stop - stringStart);
         }
         return readStringDecoded(stringStart, stop);
     }
@@ -372,7 +372,7 @@ class JsonParserArray extends JsonTextParser {
             byte b = buffer[offset];
             if (b == '"') {
                 currentIndex = offset;
-                return copyLatin1String(buffer, stringStart, offset - stringStart);
+                return plainAsciiString(buffer, stringStart, offset - stringStart);
             }
             if (b == '\\' || b < 0x20) {
                 return readStringDecoded(stringStart, offset);
@@ -513,8 +513,11 @@ class JsonParserArray extends JsonTextParser {
     }
 
     @SuppressWarnings("deprecation")
-    private static String copyLatin1String(byte[] bytes, int offset, int length) {
-        // hibyte=0 is exactly unsigned Latin-1; this avoids charset dispatch while retaining the defensive copy.
+    private static String plainAsciiString(byte[] bytes, int offset, int length) {
+        if (length <= 1) {
+            return length == 0 ? "" : SingleAscii.VALUES[bytes[offset]];
+        }
+        // The scanner verified ASCII. A zero high byte copies it without charset dispatch.
         return new String(bytes, 0, offset, length);
     }
 
@@ -2934,6 +2937,19 @@ class JsonParserArray extends JsonTextParser {
     @FunctionalInterface
     private interface DateTimeFactory<T> {
         T create(LocalDate date, LocalTime time, ZoneOffset offset, ZoneId zone);
+    }
+
+    private static final class SingleAscii {
+        private static final String[] VALUES = new String[128];
+
+        static {
+            for (int i = 0; i < VALUES.length; i++) {
+                VALUES[i] = String.valueOf((char) i);
+            }
+        }
+
+        private SingleAscii() {
+        }
     }
 
     private static final class PlainFloat {

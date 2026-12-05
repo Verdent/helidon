@@ -74,6 +74,21 @@ class StringValueTest {
         assertThat(parser.hasNext(), is(false));
     }
 
+    @Test
+    void singleAsciiStringsKeepTheirValueAfterTheInputChanges() {
+        for (char value = ' '; value <= 0x7f; value++) {
+            if (value != '"' && value != '\\') {
+                byte[] input = {'"', (byte) value, '"', ',', '7'};
+                JsonParser parser = JsonParser.create(input);
+                String actual = parser.readString();
+                input[1] = 'x';
+
+                assertThat(actual, is(String.valueOf(value)));
+                assertThat(parser.nextToken(), is((byte) ','));
+            }
+        }
+    }
+
     @ParameterizedTest
     @EnumSource(ParserMethod.class)
     public void testStringWithSpaces(ParserMethod parserMethod) {

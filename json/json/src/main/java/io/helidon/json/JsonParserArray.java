@@ -2233,93 +2233,44 @@ class JsonParserArray extends JsonTextParser {
     }
 
     private short parseShort(boolean negative) {
-        int digit1 = WHOLE_NUMBER_PARTS[currentByte() & 0xFF];
-        if (digit1 < 0) {
-            throw createException("Expected number", currentByte());
+        int start = currentIndex;
+        int value = WHOLE_NUMBER_PARTS[buffer[start] & 0xFF];
+        if (value < 0) {
+            throw createException("Expected number", buffer[start]);
         }
-        if (currentIndex + 6 < bufferLength) {
-            int digit2 = WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF];
-            if (digit2 < 0) {
-                skipRemaining(digit2);
-                return (short) digit1;
+        int index = start + 1;
+        if (bufferLength - start >= Integer.BYTES) {
+            int raw = intWord(buffer, start);
+            int digits = raw - (int) ASCII_ZEROES;
+            if (((digits | ((int) ASCII_NINES - raw)) & 0x80808080) == 0) {
+                // Fold four little-endian digits into two decimal pairs.
+                int pairs = (digits * 10 + (digits >>> Byte.SIZE)) & 0x00FF00FF;
+                value = (pairs & 0xFF) * 100 + (pairs >>> 16);
+                index = start + Integer.BYTES;
             }
-            int digit3 = WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF];
-            if (digit3 < 0) {
-                skipRemaining(digit3);
-                return (short) (digit1 * 10 + digit2);
+        }
+        while (index < bufferLength) {
+            int digit = WHOLE_NUMBER_PARTS[buffer[index] & 0xFF];
+            if (digit < 0) {
+                currentIndex = index;
+                skipRemaining(digit);
+                break;
             }
-            int digit4 = WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF];
-            if (digit4 < 0) {
-                skipRemaining(digit4);
-                return (short) (digit1 * 100 + digit2 * 10 + digit3);
+            if (index - start == 5) {
+                currentIndex = index;
+                throw createException("The number is too big for a short value");
             }
-            int digit5 = WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF];
-            short possibleResult = (short) (digit1 * 1000 + digit2 * 100 + digit3 * 10 + digit4);
-            if (digit5 < 0) {
-                skipRemaining(digit5);
-                return possibleResult;
-            }
-            int digit6 = WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF];
-            if (digit6 < 0) {
-                skipRemaining(digit6);
-                if (negative) {
-                    if (-possibleResult > -SHORT_SIZE_BORDER || (-possibleResult == -SHORT_SIZE_BORDER && digit5 <= 8)) {
-                        return (short) (possibleResult * 10 + digit5);
-                    }
-                } else if (possibleResult < SHORT_SIZE_BORDER || (possibleResult == SHORT_SIZE_BORDER && digit5 <= 7)) {
-                    return (short) (possibleResult * 10 + digit5);
-                }
-            }
+            value = value * 10 + digit;
+            index++;
+        }
+        if (index == bufferLength) {
+            // A root number can end at the logical input limit without a delimiter.
+            currentIndex = index - 1;
+        }
+        if (value > Short.MAX_VALUE + (negative ? 1 : 0)) {
             throw createException("The number is too big for a short value");
         }
-        boolean hasNext = hasNext();
-        int digit2 = hasNext ? WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF] : -1;
-        if (digit2 < 0) {
-            if (hasNext) {
-                skipRemaining(digit2);
-            }
-            return (short) digit1;
-        }
-        hasNext = hasNext();
-        int digit3 = hasNext ? WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF] : -1;
-        if (digit3 < 0) {
-            if (hasNext) {
-                skipRemaining(digit3);
-            }
-            return (short) (digit1 * 10 + digit2);
-        }
-        hasNext = hasNext();
-        int digit4 = hasNext ? WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF] : -1;
-        if (digit4 < 0) {
-            if (hasNext) {
-                skipRemaining(digit4);
-            }
-            return (short) (digit1 * 100 + digit2 * 10 + digit3);
-        }
-        hasNext = hasNext();
-        int digit5 = hasNext ? WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF] : -1;
-        short possibleResult = (short) (digit1 * 1000 + digit2 * 100 + digit3 * 10 + digit4);
-        if (digit5 < 0) {
-            if (hasNext) {
-                skipRemaining(digit5);
-            }
-            return possibleResult;
-        }
-        hasNext = hasNext();
-        int digit6 = hasNext ? WHOLE_NUMBER_PARTS[buffer[++currentIndex] & 0xFF] : -1;
-        if (digit6 < 0) {
-            if (hasNext) {
-                skipRemaining(digit6);
-            }
-            if (negative) {
-                if (-possibleResult > -SHORT_SIZE_BORDER || (-possibleResult == -SHORT_SIZE_BORDER && digit5 <= 8)) {
-                    return (short) (possibleResult * 10 + digit5);
-                }
-            } else if (possibleResult < SHORT_SIZE_BORDER || (possibleResult == SHORT_SIZE_BORDER && digit5 <= 7)) {
-                return (short) (possibleResult * 10 + digit5);
-            }
-        }
-        throw createException("The number is too big for a short value");
+        return (short) value;
     }
 
     private int parseInt(boolean negative) {

@@ -38,6 +38,21 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class NumericValueTest {
 
     // Integer parsing tests
+    @Test
+    void shortReadsStopAtTheLogicalLimit() {
+        byte[] source = "x-327680,9".getBytes(StandardCharsets.US_ASCII);
+        JsonParser fourDigits = JsonParser.create(source, 1, 5);
+        assertThat(fourDigits.readShort(), is((short) -3276));
+        assertThat(fourDigits.hasNext(), is(false));
+
+        JsonParser fiveDigits = JsonParser.create(source, 1, 6);
+        assertThat(fiveDigits.readShort(), is(Short.MIN_VALUE));
+        assertThat(fiveDigits.hasNext(), is(false));
+
+        JsonParser overflow = JsonParser.create(source, 1, 7);
+        assertThrows(JsonException.class, overflow::readShort);
+    }
+
     @ParameterizedTest
     @EnumSource(ParserMethod.class)
     public void testParseByteZero(ParserMethod parserMethod) {

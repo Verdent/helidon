@@ -205,12 +205,11 @@ public final class Parsers {
     }
 
     private static int parseFourHexDigits(byte[] buffer, int index) {
-        int digit0 = HEX_DIGITS[buffer[index] & 0xFF];
-        int digit1 = HEX_DIGITS[buffer[index + 1] & 0xFF];
-        int digit2 = HEX_DIGITS[buffer[index + 2] & 0xFF];
-        int digit3 = HEX_DIGITS[buffer[index + 3] & 0xFF];
-        // A negative table entry remains negative after shifting. The caller checks all groups together.
-        return digit0 << 12 | digit1 << 8 | digit2 << 4 | digit3;
+        // An invalid digit remains negative at every position so the caller can validate all groups together.
+        return UuidDigits.SHIFTED[buffer[index] & 0xff]
+                | UuidDigits.SHIFTED[256 + (buffer[index + 1] & 0xff)]
+                | UuidDigits.SHIFTED[512 + (buffer[index + 2] & 0xff)]
+                | HEX_DIGITS[buffer[index + 3] & 0xff];
     }
 
     static int parseTwoDigits(byte[] buffer, int index) {
@@ -373,4 +372,18 @@ public final class Parsers {
         }
     }
 
+    private static final class UuidDigits {
+        private static final int[] SHIFTED = new int[3 * 256];
+
+        static {
+            for (int i = 0; i < 256; i++) {
+                SHIFTED[i] = HEX_DIGITS[i] << 12;
+                SHIFTED[256 + i] = HEX_DIGITS[i] << 8;
+                SHIFTED[512 + i] = HEX_DIGITS[i] << 4;
+            }
+        }
+
+        private UuidDigits() {
+        }
+    }
 }

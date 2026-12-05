@@ -132,6 +132,18 @@ class TypedStringValueTest {
     }
 
     @Test
+    void rejectsInvalidHexAtEveryUuidDigit() {
+        String uuid = "550e8400-e29b-41d4-a716-446655440000";
+        for (int i = 0; i < uuid.length(); i++) {
+            if (uuid.charAt(i) != '-') {
+                String invalid = uuid.substring(0, i) + 'g' + uuid.substring(i + 1);
+                var parser = JsonParser.create(('"' + invalid + '"').getBytes(StandardCharsets.US_ASCII));
+                assertThrows(IllegalArgumentException.class, parser::readUuid);
+            }
+        }
+    }
+
+    @Test
     void testUuidMalformedJsonRetainsJsonException() {
         JsonParser parser = JsonParser.create(new byte[] {'"', '0', 0x1f, '"'});
 

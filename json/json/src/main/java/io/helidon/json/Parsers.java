@@ -209,9 +209,7 @@ public final class Parsers {
         int digit1 = HEX_DIGITS[buffer[index + 1] & 0xFF];
         int digit2 = HEX_DIGITS[buffer[index + 2] & 0xFF];
         int digit3 = HEX_DIGITS[buffer[index + 3] & 0xFF];
-        if ((digit0 | digit1 | digit2 | digit3) < 0) {
-            return -1;
-        }
+        // A negative table entry remains negative after shifting. The caller checks all groups together.
         return digit0 << 12 | digit1 << 8 | digit2 << 4 | digit3;
     }
 

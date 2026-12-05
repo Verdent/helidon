@@ -53,9 +53,7 @@ class DoubleArrayConverter implements JsonConverter<double[]> {
         if (lastByte != '[') {
             throw parser.createException("Expected '[' to start an array", lastByte);
         }
-        double[] array = new double[5];
         lastByte = parser.nextToken();
-        int index = 0;
         if (lastByte == ']') {
             return emptyArray;
         }
@@ -63,8 +61,14 @@ class DoubleArrayConverter implements JsonConverter<double[]> {
         PrimitiveDoubleConverter primitive = deserializer.getClass() == PrimitiveDoubleConverter.class
                 ? (PrimitiveDoubleConverter) deserializer
                 : null;
-        array[index++] = deserializeElement(parser, deserializer, primitive);
+        double first = deserializeElement(parser, deserializer, primitive);
         lastByte = parser.nextToken();
+        if (lastByte == ']') {
+            return new double[] {first};
+        }
+        double[] array = new double[5];
+        array[0] = first;
+        int index = 1;
         while (lastByte == ',') {
             if (index == array.length) {
                 double[] tmp = new double[array.length * 2];

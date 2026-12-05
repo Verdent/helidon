@@ -53,9 +53,7 @@ class LongArrayConverter implements JsonConverter<long[]> {
         if (lastByte != '[') {
             throw parser.createException("Expected '[' to start an array", lastByte);
         }
-        long[] array = new long[5];
         lastByte = parser.nextToken();
-        int index = 0;
         if (lastByte == ']') {
             return emptyArray;
         }
@@ -63,8 +61,14 @@ class LongArrayConverter implements JsonConverter<long[]> {
         PrimitiveLongConverter primitiveDeserializer = deserializer instanceof PrimitiveLongConverter converter
                 ? converter
                 : null;
-        array[index++] = deserializeElement(parser, deserializer, primitiveDeserializer);
+        long first = deserializeElement(parser, deserializer, primitiveDeserializer);
         lastByte = parser.nextToken();
+        if (lastByte == ']') {
+            return new long[] {first};
+        }
+        long[] array = new long[5];
+        array[0] = first;
+        int index = 1;
         while (lastByte == ',') {
             if (index == array.length) {
                 long[] tmp = new long[array.length * 2];

@@ -44,6 +44,17 @@ public class ArrayTest {
 
     @ParameterizedTest
     @EnumSource(BindingMethod.class)
+    void singletonPrimitiveArraysKeepTheirValueAndOwnTheirStorage(BindingMethod method) {
+        int[] first = method.deserialize(jsonBinding, "[7]", int[].class);
+        first[0] = 9;
+        assertThat(method.deserialize(jsonBinding, "[7]", int[].class), is(new int[] {7}));
+        assertThat(method.deserialize(jsonBinding, "[null]", long[].class), is(new long[] {0}));
+        assertThat(method.deserialize(jsonBinding, "[ -1.25 ]", double[].class), is(new double[] {-1.25}));
+        assertThat(method.deserialize(jsonBinding, "[1, 2]", long[].class), is(new long[] {1, 2}));
+    }
+
+    @ParameterizedTest
+    @EnumSource(BindingMethod.class)
     void shortReferenceArraysHaveTheRequestedComponentType(BindingMethod method) {
         assertThat(method.deserialize(jsonBinding, "[]", String[].class), is(new String[0]));
         assertThat(method.deserialize(jsonBinding, "[null]", String[].class), is(new String[] {null}));

@@ -51,9 +51,8 @@ class ZonedDateTimeConverter implements JsonConverter<ZonedDateTime> {
     @Override
     public ZonedDateTime deserialize(JsonParser parser) {
         if (parser.currentByte() == '"') {
-            String value = parser.readString();
             try {
-                return ZonedDateTime.parse(value);
+                return parser.readZonedDateTime();
             } catch (DateTimeParseException e) {
                 throw parser.createException("Invalid ZonedDateTime value", e);
             }

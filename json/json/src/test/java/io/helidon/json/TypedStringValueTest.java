@@ -25,6 +25,7 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.UUID;
@@ -272,6 +273,48 @@ class TypedStringValueTest {
 
     @ParameterizedTest
     @EnumSource(ParserMethod.class)
+    void zonedDateTimePreservesTheInstantAndNamedZone(ParserMethod method) {
+        for (String value : List.of("2024-10-27T02:30:00+02:00[Europe/Prague]",
+                                    "2024-10-27T02:30:00+01:00[Europe/Prague]",
+                                    "2024-03-31T02:30:00+01:00[Europe/Prague]",
+                                    "2024-07-01T10:15:30.123456789Z[Europe/Prague]",
+                                    "2024-01-11T09:30+05:30", "2024-01-11T09:30Z",
+                                    "2024-01-11T09:30+05:30[Asia\\u002fKolkata]",
+                                    "+10000-01-11T09:30Z[UTC]")) {
+            String json = '"' + value + "\",2";
+            ZonedDateTime expected = ZonedDateTime.parse(JsonParser.create(json).readString());
+            JsonParser parser = method.createParser(json, 6);
+            assertThat(parser.readZonedDateTime(), is(expected));
+            assertThat(parser.nextToken(), is((byte) ','));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(ParserMethod.class)
+    void zonedDateTimeRejectsInvalidValuesAndPreservesTheFollowingToken(ParserMethod method) {
+        for (String value : List.of("2024-01-11T09:30Z[Unknown/Place]", "2024-01-11T09:30Z[Europe/Prague",
+                                    "2024-01-11T09:30Z[Europe/Prague]x", "2024-01-11T09:30[Europe/Prague]",
+                                    "2024-02-30T09:30Z[Europe/Prague]", "2024-01-11T09:30+19:00[Europe/Prague]")) {
+            JsonParser parser = method.createParser('"' + value + "\",2", 6);
+            assertThrows(DateTimeParseException.class, parser::readZonedDateTime);
+            assertThat(parser.nextToken(), is((byte) ','));
+        }
+        assertThrows(JsonException.class, method.createParser("null", 6)::readZonedDateTime);
+    }
+
+    @Test
+    void zonedDateTimeRequiresTheClosingQuoteInsideTheSlice() {
+        String value = "2024-10-27T02:30+01:00[Europe/Prague]";
+        byte[] source = ("p\"" + value + "\",2").getBytes(StandardCharsets.US_ASCII);
+        JsonParser complete = JsonParser.create(source, 1, value.length() + 2);
+        assertThat(complete.readZonedDateTime(), is(ZonedDateTime.parse(value)));
+        assertThat(complete.hasNext(), is(false));
+        JsonParser truncated = JsonParser.create(source, 1, value.length() + 1);
+        assertThrows(JsonException.class, truncated::readZonedDateTime);
+    }
+
+    @ParameterizedTest
+    @EnumSource(ParserMethod.class)
     void localTimeReadsIsoStringsAndPreservesTheFollowingToken(ParserMethod method) {
         for (String value : List.of("09:30", "23:59:58", "12:30:45.", "09\\u003a30", "01:02:03.4",
                                     "01:02:03.000001", "23:59:59.12345678", "00:00:00.000000001")) {
@@ -346,11 +389,12 @@ class TypedStringValueTest {
     @ParameterizedTest
     @EnumSource(ParserMethod.class)
     void temporalReadsPreservePropertyOmission(ParserMethod method) {
-        String json = "{\"start\":\"2024-02-29T23:59\", \"kind\":\"appointment\", \"end\":\"09:30\", \"delay\":\"PT15M\"}";
+        String json = "{\"start\":\"2024-02-29T23:59\", \"kind\":\"appointment\", \"end\":\"09:30\","
+                + " \"delay\":\"PT15M\", \"zoned\":\"2024-02-29T23:59Z[Asia/Kolkata]\"}";
         JsonParser source = method.createParser(json, 6);
         source.nextToken();
         JsonParser replay = ObjectStartParser.create(source, 1);
-        JsonStringMatcher names = JsonStringMatcher.create("start", "end", "delay");
+        JsonStringMatcher names = JsonStringMatcher.create("start", "end", "delay", "zoned");
         replay.nextToken();
         assertThat(replay.readProperty(names), is(0));
         assertThat(replay.readLocalDateTime(), is(LocalDateTime.of(2024, 2, 29, 23, 59)));
@@ -358,6 +402,8 @@ class TypedStringValueTest {
         assertThat(replay.readLocalTime(), is(LocalTime.of(9, 30)));
         assertThat(replay.nextProperty(names), is(2));
         assertThat(replay.readDuration(), is(Duration.ofMinutes(15)));
+        assertThat(replay.nextProperty(names), is(3));
+        assertThat(replay.readZonedDateTime(), is(ZonedDateTime.parse("2024-02-29T23:59Z[Asia/Kolkata]")));
         assertThat(replay.nextProperty(names), is(JsonParser.END_OBJECT));
     }
 
@@ -392,6 +438,11 @@ class TypedStringValueTest {
         JsonParser offsetDateTimeParser = ObjectStartParser.create(typedReadProbe("readOffsetDateTime", offsetDateTime));
         assertThat(offsetDateTimeParser.nextToken(), is((byte) '"'));
         assertThat(offsetDateTimeParser.readOffsetDateTime(), is(offsetDateTime));
+
+        ZonedDateTime zonedDateTime = ZonedDateTime.parse("2024-10-27T02:30+01:00[Europe/Prague]");
+        JsonParser zonedParser = ObjectStartParser.create(typedReadProbe("readZonedDateTime", zonedDateTime));
+        assertThat(zonedParser.nextToken(), is((byte) '"'));
+        assertThat(zonedParser.readZonedDateTime(), is(zonedDateTime));
     }
 
     @ParameterizedTest

@@ -21,6 +21,7 @@ import java.math.BigInteger;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.ZonedDateTime;
 import java.util.Objects;
 
 final class ObjectPropertyParser extends JsonParserBase {
@@ -130,6 +131,11 @@ final class ObjectPropertyParser extends JsonParserBase {
     @Override
     public LocalTime readLocalTime() {
         return parser.readLocalTime();
+    }
+
+    @Override
+    public ZonedDateTime readZonedDateTime() {
+        return parser.readZonedDateTime();
     }
 
     @Override

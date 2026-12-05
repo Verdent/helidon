@@ -30,7 +30,9 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Objects;
@@ -83,7 +85,13 @@ class JsonParserArray extends JsonTextParser {
     static final int POW10_DOUBLE_CACHE_SIZE = POW10_DOUBLE_CACHE.length;
     static final int DOT_MARK = -2;
 
-    private static final DateTimeFactory<LocalDateTime> LOCAL_DATE_TIME = (date, time, _) -> LocalDateTime.of(date, time);
+    private static final DateTimeFactory<Instant> INSTANT =
+            (date, time, offset, _) -> Instant.ofEpochSecond(date.toEpochSecond(time, offset), time.getNano());
+    private static final DateTimeFactory<LocalDateTime> LOCAL_DATE_TIME = (date, time, _, _) -> LocalDateTime.of(date, time);
+    private static final DateTimeFactory<OffsetDateTime> OFFSET_DATE_TIME =
+            (date, time, offset, _) -> OffsetDateTime.of(date, time, offset);
+    private static final DateTimeFactory<ZonedDateTime> ZONED_DATE_TIME =
+            (date, time, offset, zone) -> ZonedDateTime.ofInstant(LocalDateTime.of(date, time), offset, zone);
 
     static {
         Arrays.fill(WHOLE_NUMBER_PARTS, -1);
@@ -581,7 +589,7 @@ class JsonParserArray extends JsonTextParser {
         int start = currentIndex + 1;
         // ISO_INSTANT requires seconds. Leave other spellings and exceptional dates to its formatter.
         if (buffer[currentIndex] == '"' && bufferLength - start >= 21 && buffer[start + 16] == ':') {
-            Instant parsed = tryReadDateTime(start, JsonParserArray::instantFromParts);
+            Instant parsed = tryReadDateTime(start, INSTANT);
             if (parsed != null) {
                 return parsed;
             }
@@ -592,12 +600,23 @@ class JsonParserArray extends JsonTextParser {
     @Override
     public OffsetDateTime readOffsetDateTime() {
         if (currentByte() == '"') {
-            OffsetDateTime result = tryReadDateTime(currentIndex + 1, OffsetDateTime::of);
+            OffsetDateTime result = tryReadDateTime(currentIndex + 1, OFFSET_DATE_TIME);
             if (result != null) {
                 return result;
             }
         }
         return readOffsetDateTimeFallback();
+    }
+
+    @Override
+    public ZonedDateTime readZonedDateTime() {
+        if (currentByte() == '"') {
+            ZonedDateTime result = tryReadDateTime(currentIndex + 1, ZONED_DATE_TIME);
+            if (result != null) {
+                return result;
+            }
+        }
+        return super.readZonedDateTime();
     }
 
     private Duration tryReadDuration(int start) {
@@ -845,10 +864,21 @@ class JsonParserArray extends JsonTextParser {
 
     private <T> T tryCreateDateTime(int start, int end, long clock, int nano,
                                     ZoneOffset offset, DateTimeFactory<T> factory) {
-        if (end >= bufferLength || buffer[end] != '"') {
+        if (end >= bufferLength) {
             return null;
         }
         byte[] bytes = buffer;
+        int regionStart = -1;
+        if (bytes[end] != '"') {
+            if (factory != ZONED_DATE_TIME || bytes[end] != '[') {
+                return null;
+            }
+            regionStart = end + 1;
+            end = zoneClosingQuote(regionStart);
+            if (end < 0) {
+                return null;
+            }
+        }
         long calendar = packedDatePairs(bytes, start);
         if (calendar < 0) {
             return null;
@@ -862,12 +892,41 @@ class JsonParserArray extends JsonTextParser {
             int minute = (int) ((clock >>> 16) & 0xFF);
             int second = (int) (clock >>> 32);
             LocalTime time = LocalTime.of(hour, minute, second, nano);
-            T result = factory.create(date, time, offset);
+            ZoneId zone = offset;
+            if (regionStart >= 0) {
+                String id = new String(bytes, regionStart, end - 1 - regionStart, StandardCharsets.US_ASCII);
+                // The ISO formatter has its own grammar for prefixed offsets.
+                if (id.startsWith("UT") || id.startsWith("GMT")) {
+                    return null;
+                }
+                zone = ZoneId.of(id);
+            }
+            T result = factory.create(date, time, offset, zone);
             currentIndex = end;
             return result;
         } catch (DateTimeException e) {
             return null;
         }
+    }
+
+    private int zoneClosingQuote(int start) {
+        if (start >= bufferLength || !isAsciiLetter(buffer[start])) {
+            return -1;
+        }
+        for (int i = start + 1; i < bufferLength; i++) {
+            byte b = buffer[i];
+            if (b == ']') {
+                return i + 1 < bufferLength && buffer[i + 1] == '"' ? i + 1 : -1;
+            }
+            if (b < 0x20 || b == '"' || b == '\\') {
+                return -1;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean isAsciiLetter(byte value) {
+        return (value >= 'A' && value <= 'Z') || (value >= 'a' && value <= 'z');
     }
 
     private static long packedClock(byte[] bytes, int start) {
@@ -891,10 +950,6 @@ class JsonParserArray extends JsonTextParser {
                 | (last & 0xFFFF000000000000L);
         long digits = compact - ASCII_ZEROES;
         return nonDigitMask(compact, digits) == 0 ? combineDigitPairs(digits) : -1;
-    }
-
-    private static Instant instantFromParts(LocalDate date, LocalTime time, ZoneOffset offset) {
-        return Instant.ofEpochSecond(date.toEpochSecond(time, offset), time.getNano());
     }
 
     private OffsetDateTime readOffsetDateTimeFallback() {
@@ -2794,7 +2849,7 @@ class JsonParserArray extends JsonTextParser {
 
     @FunctionalInterface
     private interface DateTimeFactory<T> {
-        T create(LocalDate date, LocalTime time, ZoneOffset offset);
+        T create(LocalDate date, LocalTime time, ZoneOffset offset, ZoneId zone);
     }
 
     private static final class PlainFloat {

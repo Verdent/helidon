@@ -27,6 +27,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
+import java.time.ZonedDateTime;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -498,6 +499,22 @@ public interface JsonParser {
             throw createException("Offset date-time cannot be null");
         }
         return OffsetDateTime.parse(value);
+    }
+
+    /**
+     * Reads an ISO-8601 zoned date-time from a JSON string value.
+     * The decoded string is interpreted according to {@link ZonedDateTime#parse(CharSequence)}.
+     *
+     * @return the zoned date-time value
+     * @throws JsonException if the value is null or reading the JSON string fails
+     * @throws java.time.format.DateTimeParseException if the string is not a valid zoned date-time
+     */
+    default ZonedDateTime readZonedDateTime() {
+        String value = readString();
+        if (value == null) {
+            throw createException("Zoned date-time cannot be null");
+        }
+        return ZonedDateTime.parse(value);
     }
 
     /**

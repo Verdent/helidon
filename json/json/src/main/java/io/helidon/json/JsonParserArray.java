@@ -402,8 +402,12 @@ class JsonParserArray extends JsonTextParser {
             byte b = buffer[currentIndex];
             if (b == '\\') {
                 stringBuffer[stringBuffIndex++] = processEscapedSequence();
-                if (!expectsLowSurrogate()) {
-                    stringBuffIndex = copyPlainStringSuffix(stringBuffIndex);
+                if (!expectsLowSurrogate() && currentIndex + 1 < bufferLength) {
+                    if (buffer[currentIndex + 1] != '\\') {
+                        stringBuffIndex = copyPlainStringSuffix(stringBuffIndex);
+                    } else {
+                        stringBuffIndex = copyEscapedUnits(stringBuffIndex);
+                    }
                 }
             } else if (expectsLowSurrogate()) {
                 throw createException("Low surrogate must follow the high surrogate.", b);
@@ -438,6 +442,20 @@ class JsonParserArray extends JsonTextParser {
             }
         }
         throw createException("End of the string expected. Incomplete JSON");
+    }
+
+    private int copyEscapedUnits(int position) {
+        while (position < stringBufferLength && bufferLength - currentIndex > 6
+                && buffer[currentIndex + 1] == '\\' && buffer[currentIndex + 2] == 'u') {
+            int unit = escapedCodeUnit(buffer, currentIndex + 3);
+            // Leave malformed escapes and surrogate pairs at their opening backslash for the full decoder.
+            if (unit < 0 || Character.isSurrogate((char) unit)) {
+                break;
+            }
+            stringBuffer[position++] = (char) unit;
+            currentIndex += 6;
+        }
+        return position;
     }
 
     private int copyPlainStringSuffix(int position) {

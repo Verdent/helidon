@@ -105,6 +105,21 @@ class StringValueTest {
         }
     }
 
+    @Test
+    void adjacentUnicodeEscapesHandOffAtTheBufferBoundary() {
+        for (int length : new int[] {0, 62, 63, 64}) {
+            String prefix = "A".repeat(length);
+            String escaped = prefix + "\\u57CE\\u4EAC\\uD83D\\uDE9A";
+            JsonParser parser = JsonParser.create(('"' + escaped + "\\tend\",7").getBytes(StandardCharsets.US_ASCII));
+            assertThat(parser.readString(), is(prefix + "城京🚚\tend"));
+            assertThat(parser.nextToken(), is((byte) ','));
+            assertThat(parser.nextToken(), is((byte) '7'));
+
+            JsonParser invalid = JsonParser.create(('"' + escaped + "\\uDC00\"").getBytes(StandardCharsets.US_ASCII));
+            assertThrows(JsonException.class, invalid::readString);
+        }
+    }
+
     @ParameterizedTest
     @EnumSource(ParserMethod.class)
     public void testStringWithSpaces(ParserMethod parserMethod) {

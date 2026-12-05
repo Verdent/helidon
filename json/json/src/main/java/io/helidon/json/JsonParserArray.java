@@ -932,11 +932,17 @@ class JsonParserArray extends JsonTextParser {
                 || bytes[index + 2] != ':') {
             return null;
         }
-        int offsetHour = Parsers.parseTwoDigits(bytes, index);
-        int offsetMinute = Parsers.parseTwoDigits(bytes, index + 3);
-        if (offsetHour < 0 || offsetMinute < 0) {
+        // The preceding sign and the byte following HH:mm are both inside the logical input.
+        long raw = word(bytes, index - 2);
+        // Gather the two hour digits and two minute digits around the verified colon.
+        int compact = ((int) (raw >>> 16) & 0xFFFF) | ((int) (raw >>> 24) & 0xFFFF0000);
+        int digits = compact - (int) ASCII_ZEROES;
+        if (((digits | ((int) ASCII_NINES - compact)) & 0x80808080) != 0) {
             return null;
         }
+        int pairs = (digits * 10 + (digits >>> Byte.SIZE)) & 0x00FF00FF;
+        int offsetHour = pairs & 0xFF;
+        int offsetMinute = pairs >>> 16;
         index += 5;
         int offsetSecond = 0;
         if (bytes[index] == ':') {

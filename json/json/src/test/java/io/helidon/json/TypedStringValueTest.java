@@ -542,6 +542,18 @@ class TypedStringValueTest {
     }
 
     @Test
+    void numericOffsetDigitsStayInsideTheTimestampSlice() {
+        String timestamp = "2024-02-29T23:59:58-03:25:41";
+        byte[] bytes = ("x\"" + timestamp + "\",7").getBytes(StandardCharsets.US_ASCII);
+        var complete = JsonParser.create(bytes, 1, timestamp.length() + 2);
+        assertThat(complete.readOffsetDateTime(), is(OffsetDateTime.parse(timestamp)));
+        assertThat(complete.hasNext(), is(false));
+
+        var withoutQuote = JsonParser.create(bytes, 1, timestamp.length() + 1);
+        assertThrows(JsonException.class, withoutQuote::readOffsetDateTime);
+    }
+
+    @Test
     void testOffsetDateTimeOwnOutputMatrix() {
         for (int nano : new int[] {0, 1, 1_000, 1_000_000, 100_000_000, 999_999_999}) {
             for (ZoneOffset offset : new ZoneOffset[] {

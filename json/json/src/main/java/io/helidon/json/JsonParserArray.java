@@ -2875,16 +2875,27 @@ class JsonParserArray extends JsonTextParser {
                     throw createException("Key name start expected", token);
                 }
                 skipStringValue();
-                if (bufferLength - currentIndex > 2 && buffer[currentIndex + 1] == ':'
-                        && isNumberStart(buffer[currentIndex + 2])) {
-                    currentIndex += 2;
-                    skipNumberValue();
+                if (bufferLength - currentIndex > 2 && buffer[currentIndex + 1] == ':') {
+                    int valueIndex = currentIndex + 2;
+                    if (buffer[valueIndex] == ' ' && bufferLength - valueIndex > 1) {
+                        valueIndex++;
+                    }
+                    if ((buffer[valueIndex] & 0xFF) > 0x20) {
+                        currentIndex = valueIndex;
+                    } else {
+                        currentIndex++;
+                        nextToken();
+                    }
                 } else {
                     token = nextToken();
                     if (token != ':') {
                         throw createException("Colon expected after the key", token);
                     }
                     nextToken();
+                }
+                if (isNumberStart(buffer[currentIndex])) {
+                    skipNumberValue();
+                } else {
                     skip();
                 }
                 token = nextToken();

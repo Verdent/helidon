@@ -210,6 +210,23 @@ class ValueSkipTest {
 
     @ParameterizedTest
     @EnumSource(ParserMethod.class)
+    void skipsMixedObjectMembersAcrossPropertySeparators(ParserMethod method) {
+        for (String gap : List.of("", " ", "\n  ", "\t")) {
+            String colon = gap + ':' + gap;
+            String value = "{\"tags\"" + colon + "[\"x\",null],\"active\"" + colon + "true,\"count\"" + colon + "3}";
+            JsonParser parser = method.createParser(value + ",7", 8);
+            parser.skip();
+            assertThat(parser.currentByte(), is((byte) '}'));
+            assertThat(parser.nextToken(), is((byte) ','));
+            assertThat(parser.nextToken(), is((byte) '7'));
+
+            JsonParser malformed = method.createParser("{\"bad\"" + colon + "truX}", 8);
+            assertThrows(JsonException.class, malformed::skip);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(ParserMethod.class)
     void skippedNumericArrayPrefixPreservesTheNextValue(ParserMethod method) {
         for (int offset = 0; offset < Long.BYTES; offset++) {
             for (String tail : List.of("12,0,-145,22", "0.7,1e-2,[-9.9E2],null", "\"x\",{},false,0")) {

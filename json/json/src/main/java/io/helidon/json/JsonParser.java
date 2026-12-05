@@ -27,6 +27,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
+import java.time.Period;
 import java.time.ZonedDateTime;
 import java.util.Objects;
 import java.util.UUID;
@@ -452,6 +453,23 @@ public interface JsonParser {
             throw createException("Duration cannot be null");
         }
         return Duration.parse(value);
+    }
+
+    /**
+     * Reads an ISO-8601 date-based period from a JSON string.
+     * The decoded string is interpreted according to {@link Period#parse(CharSequence)}.
+     *
+     * @return the period value
+     * @throws JsonException if the value is null or reading the JSON string fails
+     * @throws java.time.format.DateTimeParseException if the string is not a valid period
+     * @throws ArithmeticException if a numeric overflow occurs
+     */
+    default Period readPeriod() {
+        String value = readString();
+        if (value == null) {
+            throw createException("Period cannot be null");
+        }
+        return Period.parse(value);
     }
 
     /**

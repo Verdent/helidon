@@ -51,9 +51,8 @@ class PeriodConverter implements JsonConverter<Period> {
     @Override
     public Period deserialize(JsonParser parser) {
         if (parser.currentByte() == '"') {
-            String value = parser.readString();
             try {
-                return Period.parse(value);
+                return parser.readPeriod();
             } catch (DateTimeParseException e) {
                 throw parser.createException("Invalid Period value", e);
             }

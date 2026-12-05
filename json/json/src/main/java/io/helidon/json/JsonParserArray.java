@@ -30,6 +30,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
+import java.time.Period;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
@@ -563,6 +564,17 @@ class JsonParserArray extends JsonTextParser {
     }
 
     @Override
+    public Period readPeriod() {
+        if (currentByte() == '"') {
+            Period result = tryReadPeriod(currentIndex + 1);
+            if (result != null) {
+                return result;
+            }
+        }
+        return super.readPeriod();
+    }
+
+    @Override
     public LocalTime readLocalTime() {
         if (currentByte() == '"') {
             LocalTime result = tryReadLocalTime(currentIndex + 1);
@@ -677,6 +689,72 @@ class JsonParserArray extends JsonTextParser {
                 return null;
             }
             previousScale = scale;
+        }
+        return null;
+    }
+
+    private Period tryReadPeriod(int start) {
+        byte[] bytes = buffer;
+        int limit = bufferLength;
+        if (limit - start < 4 || bytes[start] != 'P') {
+            return null;
+        }
+        long days = 0;
+        int years = 0;
+        int months = 0;
+        int previous = 0;
+        int index = start + 1;
+        while (index < limit) {
+            int firstDigit = index;
+            int amount = 0;
+            while (index < limit) {
+                int digit = bytes[index] - '0';
+                if (digit < 0 || digit > 9) {
+                    break;
+                }
+                // Larger ISO components are handled by the JDK, including its overflow diagnostics.
+                if (index - firstDigit == 9) {
+                    return null;
+                }
+                amount = 10 * amount + digit;
+                index++;
+            }
+            if (index == firstDigit || index == limit) {
+                return null;
+            }
+            int component;
+            switch (bytes[index++]) {
+            case 'Y' -> {
+                years = amount;
+                component = 1;
+            }
+            case 'M' -> {
+                months = amount;
+                component = 2;
+            }
+            case 'W' -> {
+                days = 7L * amount;
+                component = 3;
+            }
+            case 'D' -> {
+                days += amount;
+                component = 4;
+            }
+            default -> {
+                return null;
+            }
+            }
+            if (component <= previous) {
+                return null;
+            }
+            if (index < limit && bytes[index] == '"') {
+                if (days > Integer.MAX_VALUE) {
+                    return null;
+                }
+                currentIndex = index;
+                return Period.of(years, months, (int) days);
+            }
+            previous = component;
         }
         return null;
     }

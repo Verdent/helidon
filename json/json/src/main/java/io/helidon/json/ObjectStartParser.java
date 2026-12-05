@@ -24,6 +24,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
+import java.time.Period;
 import java.time.ZonedDateTime;
 import java.util.Objects;
 import java.util.UUID;
@@ -163,6 +164,11 @@ public final class ObjectStartParser extends JsonParserBase {
     @Override
     public Duration readDuration() {
         return parser.readDuration();
+    }
+
+    @Override
+    public Period readPeriod() {
+        return parser.readPeriod();
     }
 
     @Override

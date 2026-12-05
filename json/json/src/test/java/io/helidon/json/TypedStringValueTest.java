@@ -24,6 +24,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
+import java.time.Period;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeParseException;
@@ -273,6 +274,43 @@ class TypedStringValueTest {
 
     @ParameterizedTest
     @EnumSource(ParserMethod.class)
+    void periodReadsDateComponentsAndPreservesTheFollowingToken(ParserMethod method) {
+        for (String value : List.of("P0D", "P14M", "P1Y3M2W5D", "P306783378W1D", "P2147483647Y",
+                                    "p2w", "-P3M", "P-1Y2M", "P\\u0032M")) {
+            String json = '"' + value + "\",7";
+            Period expected = Period.parse(JsonParser.create(json).readString());
+            JsonParser parser = method.createParser(json, 6);
+            assertThat(parser.readPeriod(), is(expected));
+            assertThat(parser.nextToken(), is((byte) ','));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(ParserMethod.class)
+    void periodRejectsInvalidOrderOverflowAndNull(ParserMethod method) {
+        for (String value : List.of("P", "PT1M", "P1D2W", "P1Y2Y", "P1.5D", "P2147483648M")) {
+            JsonParser parser = method.createParser('"' + value + "\",7", 6);
+            assertThrows(DateTimeParseException.class, parser::readPeriod);
+            assertThat(parser.nextToken(), is((byte) ','));
+        }
+        JsonParser overflow = method.createParser("\"P306783379W\",7", 6);
+        assertThrows(ArithmeticException.class, overflow::readPeriod);
+        assertThat(overflow.nextToken(), is((byte) ','));
+        assertThrows(JsonException.class, method.createParser("null", 6)::readPeriod);
+    }
+
+    @Test
+    void periodRequiresTheClosingQuoteInsideTheSlice() {
+        byte[] source = "p\"P3M\",7".getBytes(StandardCharsets.US_ASCII);
+        JsonParser complete = JsonParser.create(source, 1, 5);
+        assertThat(complete.readPeriod(), is(Period.ofMonths(3)));
+        assertThat(complete.hasNext(), is(false));
+        JsonParser truncated = JsonParser.create(source, 1, 4);
+        assertThrows(JsonException.class, truncated::readPeriod);
+    }
+
+    @ParameterizedTest
+    @EnumSource(ParserMethod.class)
     void zonedDateTimePreservesTheInstantAndNamedZone(ParserMethod method) {
         for (String value : List.of("2024-10-27T02:30:00+02:00[Europe/Prague]",
                                     "2024-10-27T02:30:00+01:00[Europe/Prague]",
@@ -428,6 +466,11 @@ class TypedStringValueTest {
         JsonParser durationParser = ObjectStartParser.create(typedReadProbe("readDuration", duration));
         assertThat(durationParser.nextToken(), is((byte) '"'));
         assertThat(durationParser.readDuration(), is(duration));
+
+        Period period = Period.ofMonths(1);
+        JsonParser periodParser = ObjectStartParser.create(typedReadProbe("readPeriod", period));
+        assertThat(periodParser.nextToken(), is((byte) '"'));
+        assertThat(periodParser.readPeriod(), is(period));
 
         LocalDateTime localDateTime = LocalDateTime.of(2000, 2, 29, 12, 30);
         JsonParser localDateTimeParser = ObjectStartParser.create(typedReadProbe("readLocalDateTime", localDateTime));

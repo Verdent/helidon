@@ -543,6 +543,17 @@ class JsonParserArray extends JsonTextParser {
     }
 
     @Override
+    public LocalTime readLocalTime() {
+        if (currentByte() == '"') {
+            LocalTime result = tryReadLocalTime(currentIndex + 1);
+            if (result != null) {
+                return result;
+            }
+        }
+        return super.readLocalTime();
+    }
+
+    @Override
     public LocalDateTime readLocalDateTime() {
         if (currentByte() == '"') {
             LocalDateTime result = tryReadDateTime(currentIndex + 1, LOCAL_DATE_TIME);
@@ -577,6 +588,52 @@ class JsonParserArray extends JsonTextParser {
         return readOffsetDateTimeFallback();
     }
 
+    private LocalTime tryReadLocalTime(int start) {
+        byte[] bytes = buffer;
+        int available = bufferLength - start;
+        if (available < 6 || bytes[start + 2] != ':') {
+            return null;
+        }
+        int end = start + 5;
+        if (bytes[end] == '"') {
+            int hour = Parsers.parseTwoDigits(bytes, start);
+            int minute = Parsers.parseTwoDigits(bytes, start + 3);
+            if ((hour | minute) < 0 || hour > 23 || minute > 59) {
+                return null;
+            }
+            currentIndex = end;
+            return LocalTime.of(hour, minute);
+        }
+        if (available < 9 || bytes[end] != ':') {
+            return null;
+        }
+        long clock = packedClock(bytes, start);
+        if (clock < 0) {
+            return null;
+        }
+        int hour = (int) (clock & 0xFF);
+        int minute = (int) ((clock >>> 16) & 0xFF);
+        int second = (int) (clock >>> 32);
+        if (hour > 23 || minute > 59 || second > 59) {
+            return null;
+        }
+        end = start + 8;
+        int nano = 0;
+        if (bytes[end] == '.') {
+            long fraction = fractionalSecond(end + 1);
+            if (fraction < 0) {
+                return null;
+            }
+            end = (int) (fraction >>> Integer.SIZE);
+            nano = (int) fraction;
+        }
+        if (bytes[end] != '"') {
+            return null;
+        }
+        currentIndex = end;
+        return LocalTime.of(hour, minute, second, nano);
+    }
+
     private <T> T tryReadDateTime(int start, DateTimeFactory<T> factory) {
         byte[] bytes = buffer;
         if (bufferLength - start < 17
@@ -603,7 +660,11 @@ class JsonParserArray extends JsonTextParser {
             }
             index += 3;
             if (bytes[index] == '.') {
-                return tryReadDateTimeFraction(start, index + 1, clock, factory);
+                long fraction = fractionalSecond(index + 1);
+                if (fraction < 0) {
+                    return null;
+                }
+                return finishDateTime(start, (int) (fraction >>> Integer.SIZE), clock, (int) fraction, factory);
             }
         } else {
             int hour = Parsers.parseTwoDigits(bytes, start + 11);
@@ -617,7 +678,8 @@ class JsonParserArray extends JsonTextParser {
         return finishDateTime(start, index, clock, 0, factory);
     }
 
-    private <T> T tryReadDateTimeFraction(int start, int index, long clock, DateTimeFactory<T> factory) {
+    // On success the high word is the first non-digit index and the low word is the nanosecond value.
+    private long fractionalSecond(int index) {
         byte[] bytes = buffer;
         int length = bufferLength;
         int nano = 0;
@@ -627,7 +689,7 @@ class JsonParserArray extends JsonTextParser {
             long digits = chunk - ASCII_ZEROES;
             fractionDigits = Long.numberOfTrailingZeros(nonDigitMask(chunk, digits)) / Byte.SIZE;
             if (fractionDigits == 0) {
-                return null;
+                return -1;
             }
             // Shift the valid prefix into the low decimal places of an eight-digit integer.
             long padded = digits << ((Long.BYTES - fractionDigits) * Byte.SIZE);
@@ -646,10 +708,10 @@ class JsonParserArray extends JsonTextParser {
         if (fractionDigits == 0
                 || index == length
                 || Parsers.decimalDigit(bytes[index]) >= 0) {
-            return null;
+            return -1;
         }
         nano = Parsers.fractionNanos(nano, fractionDigits);
-        return finishDateTime(start, index, clock, nano, factory);
+        return ((long) index << Integer.SIZE) | nano;
     }
 
     private <T> T finishDateTime(int start, int index, long clock, int nano, DateTimeFactory<T> factory) {

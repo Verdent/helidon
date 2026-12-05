@@ -19,6 +19,7 @@ package io.helidon.json;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.Objects;
 
 final class ObjectPropertyParser extends JsonParserBase {
@@ -118,6 +119,11 @@ final class ObjectPropertyParser extends JsonParserBase {
     @Override
     public String readString() {
         return parser.readString();
+    }
+
+    @Override
+    public LocalTime readLocalTime() {
+        return parser.readLocalTime();
     }
 
     @Override

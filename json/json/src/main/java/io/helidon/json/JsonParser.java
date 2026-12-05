@@ -24,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.util.Objects;
 import java.util.UUID;
@@ -433,6 +434,22 @@ public interface JsonParser {
             throw createException("Local date cannot be null");
         }
         return LocalDate.parse(value);
+    }
+
+    /**
+     * Reads an ISO-8601 local time without an offset from a JSON string value.
+     * The decoded string is interpreted according to {@link LocalTime#parse(CharSequence)}.
+     *
+     * @return the local time value
+     * @throws JsonException if the value is null or reading the JSON string fails
+     * @throws java.time.format.DateTimeParseException if the string is not a valid local time
+     */
+    default LocalTime readLocalTime() {
+        String value = readString();
+        if (value == null) {
+            throw createException("Local time cannot be null");
+        }
+        return LocalTime.parse(value);
     }
 
     /**

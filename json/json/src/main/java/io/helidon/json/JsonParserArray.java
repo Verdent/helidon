@@ -422,6 +422,12 @@ class JsonParserArray extends JsonTextParser {
                 } else {
                     ensure(1);
                     stringBuffer[stringBuffIndex++] = (char) Parsers.decodeUtf8TwoByte(b, readNextByte(), this);
+                    stringBuffIndex = copyPlainStringSuffix(stringBuffIndex);
+                    // The suffix scanner leaves the cursor just before its stopping byte.
+                    if (currentIndex + 1 < bufferLength && buffer[currentIndex + 1] == '"') {
+                        currentIndex++;
+                        return new String(stringBuffer, 0, stringBuffIndex);
+                    }
                 }
             } else {
                 // Decode UTF-8 multibyte sequence starting with this byte

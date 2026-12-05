@@ -89,6 +89,22 @@ class StringValueTest {
         }
     }
 
+    @Test
+    void latin1SuffixPreservesTheFollowingTokenAcrossBufferGrowth() {
+        for (int length : new int[] {0, 7, 63, 64, 128}) {
+            String prefix = "A".repeat(length) + "é";
+            String suffix = "a".repeat(length);
+            String expected = prefix + suffix;
+            byte[] source = ('"' + expected + "\",\"" + prefix + "\\n城\"").getBytes(StandardCharsets.UTF_8);
+            JsonParser parser = JsonParser.create(source);
+            assertThat(parser.readString(), is(expected));
+            assertThat(parser.nextToken(), is((byte) ','));
+            assertThat(parser.nextToken(), is((byte) '"'));
+            assertThat(parser.readString(), is(prefix + "\n城"));
+            assertThat(parser.hasNext(), is(false));
+        }
+    }
+
     @ParameterizedTest
     @EnumSource(ParserMethod.class)
     public void testStringWithSpaces(ParserMethod parserMethod) {

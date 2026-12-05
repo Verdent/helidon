@@ -2870,6 +2870,30 @@ class JsonParserArray extends JsonTextParser {
             if (b == ']') {
                 return;
             }
+            if (b == '"') {
+                do {
+                    skipStringValue();
+                    int remaining = bufferLength - currentIndex;
+                    if (remaining > 2 && buffer[currentIndex + 1] == ',') {
+                        int next = currentIndex + 2;
+                        if (buffer[next] == ' ' && remaining > 3) {
+                            next++;
+                        }
+                        if (buffer[next] == '"') {
+                            currentIndex = next;
+                            continue;
+                        }
+                    }
+                    b = nextToken();
+                    if (b == ']') {
+                        return;
+                    }
+                    if (b != ',') {
+                        throw createException("Comma or the end of the array expected", b);
+                    }
+                    b = nextToken();
+                } while (b == '"');
+            }
             if ((b >= '0' && b <= '9') || b == '-') {
                 int end = numericArrayPrefix(buffer, currentIndex, bufferLength);
                 if (end >= 0) {

@@ -227,6 +227,23 @@ class ValueSkipTest {
 
     @ParameterizedTest
     @EnumSource(ParserMethod.class)
+    void skipsQuotedArrayElementsBeforeOtherValueTypes(ParserMethod method) {
+        for (String gap : List.of("", " ", "\n  ")) {
+            String prefix = "[\"first\"," + gap + "\"second\"," + gap;
+            for (String tail : List.of("3,4", "null", "{\"nested\":true}", "[\"inner\"]")) {
+                JsonParser parser = method.createParser(prefix + tail + "],7", 8);
+                parser.skip();
+                assertThat(parser.currentByte(), is((byte) ']'));
+                assertThat(parser.nextToken(), is((byte) ','));
+                assertThat(parser.nextToken(), is((byte) '7'));
+            }
+            JsonParser malformed = method.createParser(prefix + "truX]", 8);
+            assertThrows(JsonException.class, malformed::skip);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(ParserMethod.class)
     void skippedNumericArrayPrefixPreservesTheNextValue(ParserMethod method) {
         for (int offset = 0; offset < Long.BYTES; offset++) {
             for (String tail : List.of("12,0,-145,22", "0.7,1e-2,[-9.9E2],null", "\"x\",{},false,0")) {

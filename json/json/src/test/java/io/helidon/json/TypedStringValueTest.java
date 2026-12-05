@@ -330,6 +330,10 @@ class TypedStringValueTest {
                                     "2024-07-01T10:15:30.123456789Z[Europe/Prague]",
                                     "2024-01-11T09:30+05:30", "2024-01-11T09:30Z",
                                     "2024-01-11T09:30+05:30[Asia\\u002fKolkata]",
+                                    "2024-01-11T09:30:07Z[UTC]",
+                                    "2024-01-11T09:30:07+02:00[GMT]",
+                                    "2024-01-11T09:30:07-03:00[UT]",
+                                    "2024-01-11T09:30:07Z[UTC+01:00]",
                                     "+10000-01-11T09:30Z[UTC]")) {
             String json = '"' + value + "\",2";
             ZonedDateTime expected = ZonedDateTime.parse(JsonParser.create(json).readString());

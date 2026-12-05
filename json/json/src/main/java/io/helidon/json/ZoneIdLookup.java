@@ -48,6 +48,15 @@ final class ZoneIdLookup {
     }
 
     static ZoneId resolve(byte[] input, int start, int length, int hash) {
+        if (length == 2 && input[start] == 'U' && input[start + 1] == 'T') {
+            return FixedZones.UT;
+        }
+        if (length == 3 && input[start] == 'U' && input[start + 1] == 'T' && input[start + 2] == 'C') {
+            return FixedZones.UTC;
+        }
+        if (length == 3 && input[start] == 'G' && input[start + 1] == 'M' && input[start + 2] == 'T') {
+            return FixedZones.GMT;
+        }
         int slot = slot(hash);
         String name;
         while ((name = NAMES[slot]) != null) {
@@ -74,5 +83,15 @@ final class ZoneIdLookup {
             }
         }
         return true;
+    }
+
+    // The JDK defines these exact IDs as fixed zero-offset zones independently of region providers.
+    private static final class FixedZones {
+        private static final ZoneId UT = ZoneId.of("UT");
+        private static final ZoneId UTC = ZoneId.of("UTC");
+        private static final ZoneId GMT = ZoneId.of("GMT");
+
+        private FixedZones() {
+        }
     }
 }

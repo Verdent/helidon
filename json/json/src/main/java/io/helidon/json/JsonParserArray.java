@@ -947,15 +947,18 @@ class JsonParserArray extends JsonTextParser {
         }
         byte[] bytes = buffer;
         int regionStart = -1;
+        int regionHash = 0;
         if (bytes[end] != '"') {
             if (factory != ZONED_DATE_TIME || bytes[end] != '[') {
                 return null;
             }
             regionStart = end + 1;
-            end = zoneClosingQuote(regionStart);
-            if (end < 0) {
+            long region = zoneEndAndHash(regionStart);
+            if (region < 0) {
                 return null;
             }
+            end = (int) (region >>> Integer.SIZE);
+            regionHash = (int) region;
         }
         long calendar = packedDatePairs(bytes, start);
         if (calendar < 0) {
@@ -972,12 +975,10 @@ class JsonParserArray extends JsonTextParser {
             LocalTime time = LocalTime.of(hour, minute, second, nano);
             ZoneId zone = offset;
             if (regionStart >= 0) {
-                String id = new String(bytes, regionStart, end - 1 - regionStart, StandardCharsets.US_ASCII);
-                // The ISO formatter has its own grammar for prefixed offsets.
-                if (id.startsWith("UT") || id.startsWith("GMT")) {
+                zone = ZoneIdLookup.resolve(bytes, regionStart, end - 1 - regionStart, regionHash);
+                if (zone == null) {
                     return null;
                 }
-                zone = ZoneId.of(id);
             }
             T result = factory.create(date, time, offset, zone);
             currentIndex = end;
@@ -987,18 +988,23 @@ class JsonParserArray extends JsonTextParser {
         }
     }
 
-    private int zoneClosingQuote(int start) {
+    // Pack the closing quote index above the region's String hash. A negative result selects the formatter.
+    private long zoneEndAndHash(int start) {
         if (start >= bufferLength || !isAsciiLetter(buffer[start])) {
             return -1;
         }
+        int hash = buffer[start];
         for (int i = start + 1; i < bufferLength; i++) {
             byte b = buffer[i];
             if (b == ']') {
-                return i + 1 < bufferLength && buffer[i + 1] == '"' ? i + 1 : -1;
+                return i + 1 < bufferLength && buffer[i + 1] == '"'
+                        ? ((long) (i + 1) << Integer.SIZE) | Integer.toUnsignedLong(hash)
+                        : -1;
             }
             if (b < 0x20 || b == '"' || b == '\\') {
                 return -1;
             }
+            hash = 31 * hash + b;
         }
         return -1;
     }

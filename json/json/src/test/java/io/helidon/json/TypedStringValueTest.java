@@ -353,6 +353,22 @@ class TypedStringValueTest {
     }
 
     @Test
+    void regionNamesWithTheSameHashRequireAnExactMatch() {
+        String known = "America/Chicago";
+        String unknown = "America/DIicago";
+        assertThat(unknown.hashCode(), is(known.hashCode()));
+
+        String timestamp = "2024-01-11T09:30:07Z";
+        String valid = timestamp + '[' + known + ']';
+        JsonParser parser = JsonParser.create(('"' + valid + '"').getBytes(StandardCharsets.US_ASCII));
+        assertThat(parser.readZonedDateTime(), is(ZonedDateTime.parse(valid)));
+
+        String invalid = timestamp + '[' + unknown + ']';
+        JsonParser other = JsonParser.create(('"' + invalid + '"').getBytes(StandardCharsets.US_ASCII));
+        assertThrows(DateTimeParseException.class, other::readZonedDateTime);
+    }
+
+    @Test
     void zonedDateTimeRequiresTheClosingQuoteInsideTheSlice() {
         String value = "2024-10-27T02:30+01:00[Europe/Prague]";
         byte[] source = ("p\"" + value + "\",2").getBytes(StandardCharsets.US_ASCII);

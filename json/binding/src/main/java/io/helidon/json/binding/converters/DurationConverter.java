@@ -51,9 +51,8 @@ class DurationConverter implements JsonConverter<Duration> {
     @Override
     public Duration deserialize(JsonParser parser) {
         if (parser.currentByte() == '"') {
-            String value = parser.readString();
             try {
-                return Duration.parse(value);
+                return parser.readDuration();
             } catch (DateTimeParseException e) {
                 throw parser.createException("Invalid Duration value", e);
             }

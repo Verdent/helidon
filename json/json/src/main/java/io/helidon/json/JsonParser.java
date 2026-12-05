@@ -21,6 +21,7 @@ import java.io.Reader;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -434,6 +435,22 @@ public interface JsonParser {
             throw createException("Local date cannot be null");
         }
         return LocalDate.parse(value);
+    }
+
+    /**
+     * Reads an ISO-8601 duration from a JSON string value.
+     * The decoded string is interpreted according to {@link Duration#parse(CharSequence)}.
+     *
+     * @return the duration value
+     * @throws JsonException if the value is null or reading the JSON string fails
+     * @throws java.time.format.DateTimeParseException if the string is not a valid duration
+     */
+    default Duration readDuration() {
+        String value = readString();
+        if (value == null) {
+            throw createException("Duration cannot be null");
+        }
+        return Duration.parse(value);
     }
 
     /**

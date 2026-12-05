@@ -24,6 +24,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.time.DateTimeException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -543,6 +544,17 @@ class JsonParserArray extends JsonTextParser {
     }
 
     @Override
+    public Duration readDuration() {
+        if (currentByte() == '"') {
+            Duration result = tryReadDuration(currentIndex + 1);
+            if (result != null) {
+                return result;
+            }
+        }
+        return super.readDuration();
+    }
+
+    @Override
     public LocalTime readLocalTime() {
         if (currentByte() == '"') {
             LocalTime result = tryReadLocalTime(currentIndex + 1);
@@ -586,6 +598,68 @@ class JsonParserArray extends JsonTextParser {
             }
         }
         return readOffsetDateTimeFallback();
+    }
+
+    private Duration tryReadDuration(int start) {
+        byte[] bytes = buffer;
+        int limit = bufferLength;
+        if (limit - start < 5 || bytes[start] != 'P' || bytes[start + 1] != 'T') {
+            return null;
+        }
+        long seconds = 0;
+        int previousScale = Integer.MAX_VALUE;
+        int index = start + 2;
+        while (index < limit) {
+            int digits = index;
+            int amount = 0;
+            while (index < limit) {
+                int digit = Parsers.decimalDigit(bytes[index]);
+                if (digit < 0) {
+                    break;
+                }
+                // Nine digits per component keep both the int value and the accumulated long seconds in range.
+                if (index - digits == 9) {
+                    return null;
+                }
+                amount = amount * 10 + digit;
+                index++;
+            }
+            if (index == digits || index == limit) {
+                return null;
+            }
+            int nano = 0;
+            if (bytes[index] == '.') {
+                long fraction = fractionalSecond(index + 1);
+                if (fraction < 0) {
+                    return null;
+                }
+                index = (int) (fraction >>> Integer.SIZE);
+                if (bytes[index] != 'S') {
+                    return null;
+                }
+                nano = (int) fraction;
+            }
+            int scale = switch (bytes[index++]) {
+            case 'H' -> 3600;
+            case 'M' -> 60;
+            case 'S' -> 1;
+            default -> 0;
+            };
+            // Components occur at most once, in descending order of scale.
+            if (scale == 0 || scale >= previousScale) {
+                return null;
+            }
+            seconds += (long) amount * scale;
+            if (index < limit && bytes[index] == '"') {
+                currentIndex = index;
+                return Duration.ofSeconds(seconds, nano);
+            }
+            if (scale == 1) {
+                return null;
+            }
+            previousScale = scale;
+        }
+        return null;
     }
 
     private LocalTime tryReadLocalTime(int start) {

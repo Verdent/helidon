@@ -18,6 +18,7 @@ package io.helidon.json;
 
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -234,6 +235,43 @@ class TypedStringValueTest {
 
     @ParameterizedTest
     @EnumSource(ParserMethod.class)
+    void durationReadsCanonicalAndFallbackForms(ParserMethod method) {
+        for (String value : List.of("PT0S", "PT5M", "PT1M30S", "PT2H3M4.000000001S", "PT0.12345678S",
+                                    "PT999999999H999999999M999999999.999999999S", "P2DT3H", "-PT0.25S",
+                                    "pT-1h2m", "PT1,5S", "PT1000000000S", "P\\u00540.5S")) {
+            String json = '"' + value + "\",2";
+            Duration expected = Duration.parse(JsonParser.create(json).readString());
+            JsonParser parser = method.createParser(json, 6);
+            assertThat(parser.readDuration(), is(expected));
+            assertThat(parser.nextToken(), is((byte) ','));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(ParserMethod.class)
+    void durationRejectsInvalidComponentsAndNull(ParserMethod method) {
+        for (String value : List.of("PT", "PTH", "PT1H2H", "PT1S1M", "PT1.25M", "PT0.1234567890S",
+                                    "PT9223372036854775808S")) {
+            JsonParser parser = method.createParser('"' + value + "\",2", 6);
+            assertThrows(DateTimeParseException.class, parser::readDuration);
+            assertThat(parser.nextToken(), is((byte) ','));
+        }
+        assertThrows(JsonException.class, method.createParser("null", 6)::readDuration);
+    }
+
+    @Test
+    void durationRequiresTheClosingQuoteInsideTheSlice() {
+        String value = "PT0.123456789S";
+        byte[] source = ("p\"" + value + "\",2").getBytes(StandardCharsets.US_ASCII);
+        JsonParser complete = JsonParser.create(source, 1, value.length() + 2);
+        assertThat(complete.readDuration(), is(Duration.parse(value)));
+        assertThat(complete.hasNext(), is(false));
+        JsonParser truncated = JsonParser.create(source, 1, value.length() + 1);
+        assertThrows(JsonException.class, truncated::readDuration);
+    }
+
+    @ParameterizedTest
+    @EnumSource(ParserMethod.class)
     void localTimeReadsIsoStringsAndPreservesTheFollowingToken(ParserMethod method) {
         for (String value : List.of("09:30", "23:59:58", "12:30:45.", "09\\u003a30", "01:02:03.4",
                                     "01:02:03.000001", "23:59:59.12345678", "00:00:00.000000001")) {
@@ -308,16 +346,18 @@ class TypedStringValueTest {
     @ParameterizedTest
     @EnumSource(ParserMethod.class)
     void temporalReadsPreservePropertyOmission(ParserMethod method) {
-        String json = "{\"start\":\"2024-02-29T23:59\", \"kind\":\"appointment\", \"end\":\"09:30\"}";
+        String json = "{\"start\":\"2024-02-29T23:59\", \"kind\":\"appointment\", \"end\":\"09:30\", \"delay\":\"PT15M\"}";
         JsonParser source = method.createParser(json, 6);
         source.nextToken();
         JsonParser replay = ObjectStartParser.create(source, 1);
-        JsonStringMatcher names = JsonStringMatcher.create("start", "end");
+        JsonStringMatcher names = JsonStringMatcher.create("start", "end", "delay");
         replay.nextToken();
         assertThat(replay.readProperty(names), is(0));
         assertThat(replay.readLocalDateTime(), is(LocalDateTime.of(2024, 2, 29, 23, 59)));
         assertThat(replay.nextProperty(names), is(1));
         assertThat(replay.readLocalTime(), is(LocalTime.of(9, 30)));
+        assertThat(replay.nextProperty(names), is(2));
+        assertThat(replay.readDuration(), is(Duration.ofMinutes(15)));
         assertThat(replay.nextProperty(names), is(JsonParser.END_OBJECT));
     }
 
@@ -337,6 +377,11 @@ class TypedStringValueTest {
         JsonParser localTimeParser = ObjectStartParser.create(typedReadProbe("readLocalTime", localTime));
         assertThat(localTimeParser.nextToken(), is((byte) '"'));
         assertThat(localTimeParser.readLocalTime(), is(localTime));
+
+        Duration duration = Duration.ofMillis(250);
+        JsonParser durationParser = ObjectStartParser.create(typedReadProbe("readDuration", duration));
+        assertThat(durationParser.nextToken(), is((byte) '"'));
+        assertThat(durationParser.readDuration(), is(duration));
 
         LocalDateTime localDateTime = LocalDateTime.of(2000, 2, 29, 12, 30);
         JsonParser localDateTimeParser = ObjectStartParser.create(typedReadProbe("readLocalDateTime", localDateTime));
